@@ -58,14 +58,19 @@ class _MascotStrollState extends State<MascotStroll> with SingleTickerProviderSt
   @override
   void dispose() { _ticker.dispose(); super.dispose(); }
 
+  /// Son çizimdeki genişlik (döndürme anında 0 olabilir; o zaman yürümez).
+  double _w = 0;
+
   void _tick(Duration e) {
-    final dt = ((e - _last).inMicroseconds / 1e6).clamp(0.0, .1);
+    var dt = (e - _last).inMicroseconds / 1e6;
     _last = e;
+    // Saat geri gidebilir ya da sıçrayabilir (döndürme, arka plandan dönüş): geçersiz adımı atla
+    if (!dt.isFinite || dt <= 0) { if (mounted) setState(() {}); return; }
+    dt = min(dt, .1);
     _t += dt;
     if (!(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
-      if (_t >= _pauseUntil) {
-        final w = context.size?.width ?? 360;
-        final step = 30 / w * dt;
+      if (_t >= _pauseUntil && _w >= 120 && _w.isFinite) {
+        final step = 30 / _w * dt;
         if ((_target - _x).abs() <= step) {
           _x = _target;
           _pauseUntil = _t + 1.6 + _rng.nextDouble() * 2.6;
@@ -79,8 +84,12 @@ class _MascotStrollState extends State<MascotStroll> with SingleTickerProviderSt
       }
       if (_t >= _nextJump) { _jump = _t; _nextJump = _t + 10 + _rng.nextDouble() * 9; }
     }
+    // Konum asla bozuk kalmasın (NaN/aralık dışı → sıfırla)
+    if (!_x.isFinite) _x = .66;
+    if (!_target.isFinite) _target = .56;
+    _x = _x.clamp(_minX, _maxX);
     if (_t - _lineAt > _cycle) { _lineAt = _t; _line++; }
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   void _tap() {
@@ -102,6 +111,9 @@ class _MascotStrollState extends State<MascotStroll> with SingleTickerProviderSt
     }
     return LayoutBuilder(builder: (_, box) {
       final w = box.maxWidth, h = box.maxHeight;
+      _w = w.isFinite ? w : 0;
+      // Döndürme anında pencere bir an 0 olabilir: o kare maskot hiç çizilmez
+      if (!w.isFinite || !h.isFinite || w < 120 || h < 160) return const SizedBox.shrink();
       final mh = 90 * (h / 380).clamp(.8, 1.3), mw = mh / 1.3;
       final cx = _x * w;
       final moving = _t >= _pauseUntil && (_target - _x).abs() > .001;
@@ -116,7 +128,8 @@ class _MascotStrollState extends State<MascotStroll> with SingleTickerProviderSt
       final text = _lines.isEmpty ? null : _lines[_line % _lines.length];
       final bubbleA = text == null || ls < 0 || ls > _show ? 0.0 : min(1.0, min(ls / .25, (_show - ls) / .3));
       final bw = min(232.0, w * .62);
-      final bx = (cx - bw * .6).clamp(10.0, w - bw - 10);
+      final bx = _cl(cx - bw * .6, 10, w - bw - 10);
+      if (![cx, top, bx, bw, mh].every((v) => v.isFinite)) return const SizedBox.shrink();
       return Stack(clipBehavior: Clip.none, children: [
         Positioned(
           left: cx - mw / 2, top: top, width: mw, height: mh,
@@ -139,7 +152,7 @@ class _MascotStrollState extends State<MascotStroll> with SingleTickerProviderSt
               opacity: bubbleA,
               child: Transform.scale(
                 scale: .85 + .15 * bubbleA, alignment: Alignment.bottomCenter,
-                child: _Bubble(text: text!, tailX: (cx - bx).clamp(18.0, bw - 18)),
+                child: _Bubble(text: text!, tailX: _cl(cx - bx, 18, bw - 18)),
               ),
             )),
           ),
@@ -147,6 +160,9 @@ class _MascotStrollState extends State<MascotStroll> with SingleTickerProviderSt
     });
   }
 }
+
+/// Ters sınırlarda (hi < lo) hata vermeyen sınırlama.
+double _cl(double v, double lo, double hi) => hi < lo ? (lo + hi) / 2 : v.clamp(lo, hi);
 
 class _Bubble extends StatelessWidget {
   final String text; final double tailX;

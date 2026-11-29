@@ -211,3 +211,11 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   açık gecede gezegen, maskotun kendi hâli, yarın). Ad: Ayarlar > Görünüm > Maskot (Hive 'mascot_name', 'mascot_off');
   ad yoksa Google hesabının ilk adı, o da yoksa hitapsız. Test: test/mascot_test.dart.
 - Ana ekran önizleme videosu: test/shots/mascot_stroll_preview_test.dart (--dart-define=TEMP=6 --dart-define=SECS=9).
+
+## 3.3.1+29 — Döndürünce beyaz ekran düzeltmesi
+- Belirti (tablet): ekran döndürülünce tamamen beyaz; geri tuşuyla çıkıp girince de beyaz (Android 12+ geri tuşunda süreç yaşar).
+- Neden: döndürme anında pencere bir kare 0×0 → MascotStroll'da clamp(10, w−bw−10) ters sınırla hata; ayrıca 30/w×dt
+  (w=0, dt=0) NaN üretip maskot konumunu kalıcı bozabiliyordu (NaN konum tüm kareyi bozar).
+- Düzeltme: genişlik son çizimden (_w), w<120 ya da h<160 iken maskot çizilmez/yürümez, geçersiz dt atlanır, konum her tikte
+  sonlu ve aralıkta tutulur, ters sınırlı güvenli _cl(). Test: test/rotation_test.dart (dikey → 0×0 → yatay → dikey;
+  --dart-define=SNAP=true ile /tmp/rot görüntüleri).
