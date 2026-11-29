@@ -2,6 +2,7 @@ import 'gpu.dart';
 import 'whats_new.dart';
 import 'plain.dart';
 import 'mascot_stroll.dart';
+import 'home_prefs.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -223,6 +224,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _group([
           _tile(Icons.record_voice_over_outlined, kGood, 'Anlaşılır dil', sub: 'Bilimsel terimler herkesin anlayacağı dile döner: hPa → hava basıncı, CAPE → gök gürültüsü riski, m/s → km/s',
               trailing: Switch(value: Plain.on, onChanged: (v) async { await Plain.set(v); setState(() {}); })),
+          _tile(Icons.dashboard_customize_outlined, kAccent, 'Sade ana ekran',
+              sub: 'Açıkken ana ekranda günlük bilgiler görünür; nem, basınç, toprak gibi teknik ölçümler "Tüm ayrıntılar" düğmesinin altındadır',
+              trailing: Switch(value: HomePrefs.simple, onChanged: (v) async { await HomePrefs.setSimple(v); setState(() {}); })),
           _tile(Icons.ac_unit_rounded, kSnow, 'Maskot',
               sub: 'Ana ekranda dağların üstünde dolaşır, havayı ${MascotPrefs.name.isEmpty ? 'söyler' : '"${MascotPrefs.name}" diye seslenerek söyler'} · adını değiştirmek için dokun',
               onTap: _editMascotName,
@@ -355,7 +359,7 @@ Yıldızlar: Yale Parlak Yıldız Kataloğu, 5. baskı (Hoffleit & Warren 1991, 
 
 Yazı tipi: Inter, Rasmus Andersson. Lisans: SIL Open Font License 1.1.
 
-Haritalar ve uydu: Esri World Imagery ve World Hillshade, OpenStreetMap katkıcıları (ODbL), NASA GIBS (MODIS), RainViewer radar.
+Haritalar ve uydu: OpenStreetMap katkıcıları (ODbL), NASA GIBS (MODIS), RainViewer radar.
 
 Hava kalitesi: Copernicus Atmosfer İzleme Servisi (CAMS) tahmini, Open-Meteo Air Quality API üzerinden; endeks: Avrupa Hava Kalitesi İndeksi (EEA), sınırlar: DSÖ 2021.
 

@@ -28,6 +28,7 @@ import 'places_screen.dart';
 import 'ski_screen.dart';
 import 'plain.dart';
 import 'hero_scene.dart';
+import 'home_prefs.dart';
 import 'theme.dart';
 import 'tools_screens.dart';
 import 'widgets.dart';
@@ -71,8 +72,7 @@ class WeatherScreen extends StatelessWidget {
     final nowWx = wxFromNow(s, a);
 
     final sunrise = todayPt?.sunrise, sunset = todayPt?.sunset;
-    const gap = SizedBox(height: 14), gapS = SizedBox(height: 12);
-    final m = s.metar;
+    const gap = SizedBox(height: 14);
 
     return RefreshIndicator(
       onRefresh: () => w.refresh(force: true),
@@ -90,58 +90,87 @@ class WeatherScreen extends StatelessWidget {
         const SectionLabel('Keşfet'),
         _ExploreGrid(s: s, a: a, now: now),
 
-        // ── Bento ──
-        gap,
-        BentoRow(height: 184,
-          left: PrecipRingsBlock(a: a, onTap: () => _infoSheet(context, 'Kar, karla karışık, mercimek karı, tipi', _precipHelp)),
-          right: WindBlock(s: s, onTap: () => _push(context, TrendScreen(s: s, windFirst: true))),
-        ),
-        if (a.blizzardProb > 40) ...[gapS, _Note(Icons.air, Kanki.pick(Kanki.tipiUyari, s.temp.round()), kBlizzard)],
-        if (sunrise != null && sunset != null) ...[gap, DaylightBlock(sunrise: sunrise, sunset: sunset, now: now)],
-        gap,
-        BentoRow(height: 170, left: HumidityBlock(s: s), right: UvBlock(uv: s.uv)),
-        gap,
-        BentoRow(height: 200,
-          left: PressureBlock(hpa: s.pressure, trend: PressureBlock.trendOf(s.hourly, now), onTap: () => _push(context, TrendScreen(s: s))),
-          right: MoonBlock(now: now, south: s.place.lat < 0, lat: s.place.lat, lon: s.place.lon, onTap: () => _push(context, MoonDetailScreen(lat: s.place.lat, lon: s.place.lon))),
-        ),
-        gap,
-        BentoRow(height: 244, left: SoilBlock(s: s), right: FreezeBlock(freezeM: s.freezingLevelM, elevation: s.place.elevation)),
-
-        // ── Diğer ölçümler ──
-        gap,
-        BentoRow(height: 120,
-          left: MiniBento(Plain.t('Yaş termometre', 'Kar eşiği sıcaklığı'), s.wetBulb == null ? '–' : deg1(s.wetBulb!), (s.wetBulb ?? 1) <= 0 ? 'Kar için uygun' : 'Kar için sıcak', dot: kSnow),
-          right: MiniBento('Görüş', s.visibilityM >= 10000 ? '10+ km' : '${(s.visibilityM / 1000).toStringAsFixed(1)} km', s.visibilityM < 1000 ? 'Sis/pus var, dikkat' : 'Açık', dot: kInkSoft),
-        ),
-        gapS,
-        BentoRow(height: 120,
-          left: Plain.on
-              ? MiniBento('Hava temizliği', Plain.dust(s.aqPm10), 'Havadaki toz ve duman', dot: kGood)
-              : MiniBento('Hava kalitesi', '${s.aqPm10.round()}', 'PM10 µg/m³ · toz ${s.aqDust.round()}', dot: kGood),
-          right: Plain.on
-              ? MiniBento('Şimşek riski', Plain.stormRisk(s.cape), s.cape > 1000 ? 'Şimşek çakabilir, açıkta kalma' : 'Hava sakin', dot: kWarn)
-              : MiniBento('Fırtına enerjisi', '${s.cape.round()}', s.cape > 1000 ? 'CAPE yüksek, gök gürleyebilir' : 'CAPE J/kg · sakin', dot: kWarn),
-        ),
-        gapS,
-        BentoRow(height: 120,
-          left: MiniBento('Bulut', '%${s.cloudCover.round()}', '${Plain.t('Yüksek bulut', 'İnce tül bulut')} %${s.cloudHigh.round()}', dot: kInkSoft),
-          right: MiniBento('Kar örtüsü', s.snowDepthM == null ? '–' : '${(s.snowDepthM! * 100).round()} cm', (s.snowDepthM ?? 0) > .02 ? 'Yerde kar var' : 'Yerde kar yok', dot: kSnow),
-        ),
-        if (m != null) ...[
-          gapS,
-          Bento(padding: const EdgeInsets.all(14), child: Row(children: [
-            const IconBadge(Icons.flight_land_rounded, size: 40), const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(Plain.t('Havalimanı ölçümü · ${m.icao}', 'Havalimanı termometresi'), style: T.body.copyWith(fontWeight: FontWeight.w700)),
-              Text(Plain.t('${m.distanceKm.round()} km uzakta, canlı METAR doğrulaması', '${m.distanceKm.round()} km uzaktaki gerçek ölçümle karşılaştırıldı'), style: T.small.copyWith(fontSize: 12)),
-            ])),
-            Text(m.tempC == null ? '–' : deg(m.tempC!), style: T.num),
-          ])),
-        ],
-
+        // ── Bento: sade ana ekranda günlük bilgiler önde, teknik ölçümler "Tüm ayrıntılar" altında ──
+        ..._bento(context, s, a, now, sunrise, sunset),
       ])),
     );
+  }
+
+  /// Ölçüm kutuları. Sade görünümde (varsayılan) önde: rüzgâr, UV, gün ışığı, hava kalitesi, kar örtüsü;
+  /// geri kalanı "Tüm ayrıntılar" düğmesinin arkasında. Ayarlar'dan kapatılınca eski tam düzen.
+  List<Widget> _bento(BuildContext context, WeatherSnapshot s, Analysis a, DateTime now, DateTime? sunrise, DateTime? sunset) {
+    const gap = SizedBox(height: 14), gapS = SizedBox(height: 12);
+    final m = s.metar;
+    final rings = PrecipRingsBlock(a: a, onTap: () => _infoSheet(context, 'Kar, karla karışık, mercimek karı, tipi', _precipHelp));
+    final wind = WindBlock(s: s, onTap: () => _push(context, TrendScreen(s: s, windFirst: true)));
+    final tipi = a.blizzardProb > 40 ? _Note(Icons.air, Kanki.pick(Kanki.tipiUyari, s.temp.round()), kBlizzard) : null;
+    final daylight = sunrise != null && sunset != null ? DaylightBlock(sunrise: sunrise, sunset: sunset, now: now) : null;
+    final humidity = HumidityBlock(s: s), uv = UvBlock(uv: s.uv);
+    final pressure = PressureBlock(hpa: s.pressure, trend: PressureBlock.trendOf(s.hourly, now), onTap: () => _push(context, TrendScreen(s: s)));
+    final moon = MoonBlock(now: now, south: s.place.lat < 0, lat: s.place.lat, lon: s.place.lon, onTap: () => _push(context, MoonDetailScreen(lat: s.place.lat, lon: s.place.lon)));
+    final soil = SoilBlock(s: s), freeze = FreezeBlock(freezeM: s.freezingLevelM, elevation: s.place.elevation);
+    final wetBulb = MiniBento(Plain.t('Yaş termometre', 'Kar eşiği sıcaklığı'), s.wetBulb == null ? '–' : deg1(s.wetBulb!), (s.wetBulb ?? 1) <= 0 ? 'Kar için uygun' : 'Kar için sıcak', dot: kSnow);
+    final vis = MiniBento('Görüş', s.visibilityM >= 10000 ? '10+ km' : '${(s.visibilityM / 1000).toStringAsFixed(1)} km', s.visibilityM < 1000 ? 'Sis/pus var, dikkat' : 'Açık', dot: kInkSoft);
+    final air = Plain.on
+        ? MiniBento('Hava temizliği', Plain.dust(s.aqPm10), 'Havadaki toz ve duman', dot: kGood)
+        : MiniBento('Hava kalitesi', '${s.aqPm10.round()}', 'PM10 µg/m³ · toz ${s.aqDust.round()}', dot: kGood);
+    final storm = Plain.on
+        ? MiniBento('Şimşek riski', Plain.stormRisk(s.cape), s.cape > 1000 ? 'Şimşek çakabilir, açıkta kalma' : 'Hava sakin', dot: kWarn)
+        : MiniBento('Fırtına enerjisi', '${s.cape.round()}', s.cape > 1000 ? 'CAPE yüksek, gök gürleyebilir' : 'CAPE J/kg · sakin', dot: kWarn);
+    final cloud = MiniBento('Bulut', '%${s.cloudCover.round()}', '${Plain.t('Yüksek bulut', 'İnce tül bulut')} %${s.cloudHigh.round()}', dot: kInkSoft);
+    final snowCover = MiniBento('Kar örtüsü', s.snowDepthM == null ? '–' : '${(s.snowDepthM! * 100).round()} cm', (s.snowDepthM ?? 0) > .02 ? 'Yerde kar var' : 'Yerde kar yok', dot: kSnow);
+    final metar = m == null ? null : Bento(padding: const EdgeInsets.all(14), child: Row(children: [
+      const IconBadge(Icons.flight_land_rounded, size: 40), const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(Plain.t('Havalimanı ölçümü · ${m.icao}', 'Havalimanı termometresi'), style: T.body.copyWith(fontWeight: FontWeight.w700)),
+        Text(Plain.t('${m.distanceKm.round()} km uzakta, canlı METAR doğrulaması', '${m.distanceKm.round()} km uzaktaki gerçek ölçümle karşılaştırıldı'), style: T.small.copyWith(fontSize: 12)),
+      ])),
+      Text(m.tempC == null ? '–' : deg(m.tempC!), style: T.num),
+    ]));
+
+    if (HomePrefs.simple) {
+      return [
+        gap,
+        BentoRow(height: 184, left: wind, right: uv),
+        if (tipi != null) ...[gapS, tipi],
+        if (daylight != null) ...[gap, daylight],
+        gap,
+        BentoRow(height: 120, left: air, right: snowCover),
+        gap,
+        MoreDetails(children: [
+          gap,
+          BentoRow(height: 184, left: rings, right: humidity),
+          gap,
+          BentoRow(height: 200, left: pressure, right: moon),
+          gap,
+          BentoRow(height: 244, left: soil, right: freeze),
+          gap,
+          BentoRow(height: 120, left: wetBulb, right: vis),
+          gapS,
+          BentoRow(height: 120, left: storm, right: cloud),
+          if (metar != null) ...[gapS, metar],
+        ]),
+      ];
+    }
+    return [
+      gap,
+      BentoRow(height: 184, left: rings, right: wind),
+      if (tipi != null) ...[gapS, tipi],
+      if (daylight != null) ...[gap, daylight],
+      gap,
+      BentoRow(height: 170, left: humidity, right: uv),
+      gap,
+      BentoRow(height: 200, left: pressure, right: moon),
+      gap,
+      BentoRow(height: 244, left: soil, right: freeze),
+      gap,
+      BentoRow(height: 120, left: wetBulb, right: vis),
+      gapS,
+      BentoRow(height: 120, left: air, right: storm),
+      gapS,
+      BentoRow(height: 120, left: cloud, right: snowCover),
+      if (metar != null) ...[gapS, metar],
+    ];
   }
 
   /// İlk ekrana sığan bloklar sırayla, yumuşakça belirir (aralıklar ve başlıklar hariç).

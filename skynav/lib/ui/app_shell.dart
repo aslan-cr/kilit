@@ -6,7 +6,6 @@ import '../services/location_service.dart' show LocStatus;
 import '../services/voice_service.dart';
 import '../services/weather_repository.dart';
 import '../l10n/l10n.dart';
-import 'map3d_screen.dart';
 import 'plane_radar_screen.dart';
 import 'road_screen.dart';
 import 'sky_screen.dart';
@@ -33,7 +32,6 @@ class _AppShellState extends State<AppShell> {
 
   static List<(NavIcon, String)> get _tabs => [
     (NavIcon.cloud, L10n.t('nav_weather')),
-    (NavIcon.cube, L10n.t('nav_map3d')),
     (NavIcon.plane, L10n.t('nav_planes')),
     (NavIcon.arrow, L10n.t('nav_road')),
     (NavIcon.moon, L10n.t('nav_sky')),
@@ -61,13 +59,12 @@ class _AppShellState extends State<AppShell> {
         ),
       );
 
-  // Yalnızca seçili sekme kurulur: 3D Harita açılmadan çizilmez, çıkınca boşaltılır.
+  // Yalnızca seçili sekme kurulur (açılmayan sekme çizilmez). 3B Harita 3.4'te kaldırıldı (sadeleştirme).
   Widget _page() {
     switch (_i) {
       case 0: return const WeatherScreen();
-      case 1: return const Map3DScreen();
-      case 2: return const PlaneRadarScreen();
-      case 3: return const RoadScreen();
+      case 1: return const PlaneRadarScreen();
+      case 2: return const RoadScreen();
       default: return const SkyScreen();
     }
   }

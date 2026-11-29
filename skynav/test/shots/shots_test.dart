@@ -16,7 +16,6 @@ import 'package:skynav/ui/app_shell.dart';
 import 'package:skynav/ui/lab_screen.dart';
 import 'package:skynav/ui/badges_screen.dart';
 import 'package:skynav/ui/tools_screens.dart';
-import 'package:skynav/ui/map3d_screen.dart';
 import 'package:skynav/ui/plane_radar_screen.dart';
 import 'package:skynav/ui/onboarding.dart';
 import 'package:skynav/ui/paywall.dart';
@@ -284,7 +283,6 @@ void main() {
     WeatherController.I.debugSet(WeatherSnapshot(place: clear.place, fetchedAt: clear.fetchedAt, temp: 6, feelsLike: 3, humidity: 60, dewPoint: 0, pressure: 1016, windSpeed: 3, windDir: 200, windGust: 5,
         cloudCover: 10, cloudHigh: 0, precip: 0, snowfall: 0, visibilityM: 20000, cape: 0, uv: 0, weatherCode: 0, isDay: false, hourly: clear.hourly, daily: clear.daily), WeatherEngine.analyze(clear));
     await shot(t, const Scaffold(backgroundColor: kIce, body: SafeArea(child: SkyScreen())), '08c_sky_clear');
-    await shot(t, const Scaffold(backgroundColor: kIce, body: SafeArea(child: Map3DScreen())), '09_map3d');
     await shot(t, const Scaffold(backgroundColor: kIce, body: SafeArea(child: PlaneRadarScreen())), '10_planes');
     await shot(t, const BadgesScreen(), '11_badges');
     await shot(t, const SleepMixerScreen(), '12_mixer');

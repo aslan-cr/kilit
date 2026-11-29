@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'theme.dart';
 
-// Harita ekranlarının (3D Harita, Uçak Radarı) ortak yüzen parçaları: aynı buzlu cam, aynı bento dili.
+// Harita ekranlarının (Uçak Radarı) ortak yüzen parçaları: aynı buzlu cam, aynı bento dili.
 
 /// Üst başlık kartı: ikon rozeti, başlık, alt bilgi ve sağda ek parça.
 class MapHeader extends StatelessWidget {

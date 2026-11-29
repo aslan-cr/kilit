@@ -36,6 +36,8 @@ void main() {
     final tmp = Directory.systemTemp.createTempSync('hive');
     await Store.init(testPath: tmp.path);
     await Store.put('onboarding_done', true);
+    // Sade ana ekranda "Tüm ayrıntılar" açık: teknik kutular da taşma ve ekran okuyucu için denensin
+    await Store.put('details_open', true);
   });
 
   testWidgets('büyük yazıda taşma yok', (t) async {
@@ -97,6 +99,7 @@ void main() {
     await t.binding.setSurfaceSize(const Size(412, 4900));
     await t.pumpWidget(MaterialApp(theme: buildTheme(), home: const AppShell()));
     for (var i = 0; i < 4; i++) { await t.pump(const Duration(milliseconds: 250)); }
+    expect(find.text('Ayrıntıları gizle'), findsOneWidget); // sade ana ekran, ayrıntılar açık
     expect(find.bySemanticsLabel(RegExp('^Saatlik sıcaklık: şimdi')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('^Rüzgâr .* yönünden')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('^Gün doğumu')), findsOneWidget);

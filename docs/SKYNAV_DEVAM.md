@@ -232,3 +232,13 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
 - RainViewer ücretsiz radar karoları artık en fazla 7. yakınlaştırmada; üstünde sunucu "Zoom Level Not Supported" yazılı
   resim döndürüyor. Uçak radarı (maxZoom 11) ve yağış radarı kartında RainViewer TileLayer'a maxNativeZoom: 7
   (flutter_map 7'deki karoyu büyütür). GIBS MODIS 9, OSM 19.
+
+## 3.4.0+32 — Sadeleştirme (kullanıcı: "büyükler karmaşık buldu, 3B haritayı kaldır")
+- 3B Harita sekmesi ve lib/ui/map3d_screen.dart kaldırıldı (Esri karoları artık kullanılmıyor; kaynaklardan çıktı).
+  Alt menü: Hava, Uçaklar, Yol, Gökyüzü (app_shell _page indeksleri 0..3).
+- Sade ana ekran (lib/ui/home_prefs.dart, Hive 'simple_home' varsayılan true): önde rüzgâr+UV, gün ışığı, hava kalitesi+kar
+  örtüsü; "Tüm ayrıntılar" (MoreDetails, 'details_open') altında ne yağıyor+nem, basınç+Ay, toprak+donma, yaş termometre+görüş,
+  şimşek riski+bulut, METAR. Ayar kapalıyken eski tam düzen (WeatherScreen._bento).
+- Anlaşılır dil varsayılan açık (Plain.load defaultValue: true).
+- Büyük yazı sağlamlaştırma: BentoRow yüksekliği yazı ölçeğiyle %15'e kadar artar; rüzgâr pusulası esnek; basınç değeri
+  FittedBox; BlockHead sağ bilgisi Flexible + ellipsis. large_text_test 'details_open' açık çalışır.

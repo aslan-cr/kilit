@@ -11,6 +11,11 @@ class WhatsNew extends StatelessWidget {
   const WhatsNew({super.key});
 
   static const _groups = <(IconData, Color, Color, String, List<String>)>[
+    (Icons.spa_outlined, kGood, kBentoMint, 'Daha sade', [
+      'Ana ekranda günlük bilgiler önde; teknik ölçümler "Tüm ayrıntılar" düğmesinin altında',
+      'Anlaşılır dil artık baştan açık · 3B Harita kaldırıldı, alt menü 4 sekme',
+      'Eski ayrıntılı görünüm için: Ayarlar > Görünüm > Sade ana ekran',
+    ]),
     (Icons.ac_unit_rounded, Color(0xFF2F80ED), Color(0xFFE6F0FD), 'Yeni maskot', [
       'Dağların tepesinde dolaşır, zıplar, göz kırpar; havayı adınla söyler',
       'Hâli sıcaklığa göre değişir: kardan adam, eriyen kardan adam, çamur adam, güneş adam',

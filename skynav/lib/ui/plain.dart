@@ -8,7 +8,8 @@ class Plain {
   static bool on = false;
 
   static void load() {
-    try { on = Store.prefs.get('plain_lang', defaultValue: false) == true; } catch (_) {}
+    // Varsayılan açık (3.4): herkesin anlayacağı dil; Ayarlar'dan kapatılabilir
+    try { on = Store.prefs.get('plain_lang', defaultValue: true) == true; } catch (_) {}
   }
 
   static Future<void> set(bool v) async {

@@ -96,7 +96,8 @@ class BlockHead extends StatelessWidget {
         const SizedBox(width: 6),
         Expanded(child: Text(trUpper(label), maxLines: 1, overflow: TextOverflow.ellipsis,
             style: T.label.copyWith(fontSize: 11, letterSpacing: 1.0, color: labelColor ?? kInkFaint))),
-        if (trailing != null) trailing!,
+        // sağdaki kısa bilgi dar ekranda kısaltılır (taşmaz)
+        if (trailing != null) Flexible(child: trailing!),
       ]);
 }
 
@@ -104,7 +105,7 @@ class _Trail extends StatelessWidget {
   final String text; final Color color;
   const _Trail(this.text, {super.key, this.color = kInkSoft});
   @override
-  Widget build(BuildContext context) => Text(text, style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600, color: color));
+  Widget build(BuildContext context) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600, color: color));
 }
 
 TextStyle _st(double size, FontWeight w, Color c, {double ls = 0, double? h}) =>
@@ -115,7 +116,8 @@ class BentoRow extends StatelessWidget {
   final Widget left, right; final double height;
   const BentoRow({super.key, required this.left, required this.right, required this.height});
   @override
-  Widget build(BuildContext context) => SizedBox(height: height, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+  // Büyük sistem yazısında kutular biraz uzar (yazı ölçeği 1,25'e kadar; %15'e kadar ek yükseklik)
+  Widget build(BuildContext context) => SizedBox(height: height * (1 + (MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.25) - 1) * .6), child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(child: left), const SizedBox(width: 12), Expanded(child: right),
       ]));
 }
@@ -478,9 +480,13 @@ class WindBlock extends StatelessWidget {
         color: kBentoMint, onTap: onTap,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           BlockHead('Rüzgâr', dot: kGood, trailing: _Trail(Plain.on ? 'ani esinti ${(s.windGust * 3.6).round()}' : 'hamle ${s.windGust.round()}', color: s.windGust > 17 ? kDanger : kInkSoft)),
-          const Spacer(),
-          Semantics(container: true, label: 'Rüzgâr ${windDirName(s.windDir)} yönünden', child: SizedBox(width: 100, height: 100, child: CustomPaint(painter: _CompassPainter(s.windDir)))),
-          const Spacer(),
+          const SizedBox(height: 6),
+          // Pusula kutuya göre küçülür (büyük yazıda taşmaz), en fazla 100 px
+          Expanded(child: Align(alignment: Alignment.centerLeft, child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 100, maxHeight: 100),
+            child: AspectRatio(aspectRatio: 1, child: Semantics(container: true, label: 'Rüzgâr ${windDirName(s.windDir)} yönünden', child: CustomPaint(painter: _CompassPainter(s.windDir)))),
+          ))),
+          const SizedBox(height: 6),
           Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
             Text(Plain.on ? '${(s.windSpeed * 3.6).round()}' : s.windSpeed.toStringAsFixed(1), style: _st(24, FontWeight.w700, kInk, ls: -.48)),
             const SizedBox(width: 4),
@@ -684,12 +690,13 @@ class PressureBlock extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           BlockHead(Plain.t('Basınç', 'Hava basıncı'), dot: kInkSoft, trailing: onTap == null ? null : const _Trail('72 sa')),
           const Spacer(),
-          SizedBox(width: 140, height: 118, child: CustomPaint(painter: _BaroPainter(hpa), child: Column(children: [
-            const SizedBox(height: 80),
+          // Değer ve eğilim kadranın altında; büyük yazıda sığacak kadar küçülür
+          SizedBox(width: 140, height: 118, child: CustomPaint(painter: _BaroPainter(hpa), child: Align(alignment: Alignment.bottomCenter,
+              child: SizedBox(height: 40, child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('${hpa.round()}', style: _st(20, FontWeight.w700, kInk, ls: -.4, h: 1.2)),
             Text(Plain.on ? (trend == 'düşüyor' ? 'düşüyor: bozabilir' : trend == 'yükseliyor' ? 'yükseliyor: açıyor' : 'hava değişmiyor')
-                : trend == null ? 'hPa' : 'hPa · $trend', style: _st(11, FontWeight.w600, trend == 'düşüyor' ? kWarn : kInkSoft, h: 1.2)),
-          ]))),
+                : trend == null ? 'hPa' : 'hPa · $trend', maxLines: 1, style: _st(11, FontWeight.w600, trend == 'düşüyor' ? kWarn : kInkSoft, h: 1.2)),
+          ])))))),
           const Spacer(),
         ]),
       );
