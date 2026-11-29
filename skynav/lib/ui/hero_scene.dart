@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../astro/astro_math.dart' show sunAltitude, sunRaDec, moonRaDec, raDecToAltAz;
 import '../engine/formulas.dart';
 import 'clouds.dart';
+import 'mascot_stroll.dart';
 import 'scene_shaders.dart';
 import 'sky_bodies.dart';
 import 'sky_stars.dart';
@@ -76,6 +77,8 @@ class _HeroSceneState extends State<HeroScene> with SingleTickerProviderStateMix
                 layer(_Part.front),
               ]);
             }),
+            // Maskot: ön dağların tepesinde dolaşır, havayı söyler (Ayarlar > Görünüm > Maskot)
+            if (!widget.live && MascotPrefs.enabled) Positioned.fill(child: MascotStroll(s: s, a: widget.a)),
             // Konum hapı
             if (!widget.live) Positioned(left: 18, top: 18, child: _PlacePill(name: name, elevation: s.place.elevation, onTap: widget.onPlace)),
             if (widget.offline && !widget.live) const Positioned(right: 16, top: 22, child: _OfflineDot()),

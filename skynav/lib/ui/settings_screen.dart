@@ -1,6 +1,7 @@
 import 'gpu.dart';
 import 'whats_new.dart';
 import 'plain.dart';
+import 'mascot_stroll.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -73,6 +74,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
         trailing: trailing ?? (onTap != null ? const Icon(Icons.chevron_right_rounded, color: kInkFaint) : null),
         onTap: onTap,
       );
+
+  /// Maskotun sana hitap ettiği ad (boş bırakılırsa hitapsız konuşur).
+  Future<void> _editMascotName() async {
+    final ctl = TextEditingController(text: MascotPrefs.name);
+    final v = await showDialog<String>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Maskot sana nasıl seslensin?'),
+      content: TextField(controller: ctl, autofocus: true, maxLength: 20, textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(hintText: 'Adın (boş bırakabilirsin)')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Vazgeç')),
+        TextButton(onPressed: () => Navigator.pop(c, ctl.text), child: const Text('Kaydet')),
+      ],
+    ));
+    if (v == null) return;
+    await MascotPrefs.setName(v);
+    if (mounted) setState(() {});
+  }
 
   /// Hesap silme: açık uyarı → Google ile onay → sil → sonuç.
   Future<void> _deleteAccount() async {
@@ -205,6 +223,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _group([
           _tile(Icons.record_voice_over_outlined, kGood, 'Anlaşılır dil', sub: 'Bilimsel terimler herkesin anlayacağı dile döner: hPa → hava basıncı, CAPE → gök gürültüsü riski, m/s → km/s',
               trailing: Switch(value: Plain.on, onChanged: (v) async { await Plain.set(v); setState(() {}); })),
+          _tile(Icons.ac_unit_rounded, kSnow, 'Maskot',
+              sub: 'Ana ekranda dağların üstünde dolaşır, havayı ${MascotPrefs.name.isEmpty ? 'söyler' : '"${MascotPrefs.name}" diye seslenerek söyler'} · adını değiştirmek için dokun',
+              onTap: _editMascotName,
+              trailing: Switch(value: MascotPrefs.enabled, onChanged: (v) async { await MascotPrefs.setEnabled(v); setState(() {}); })),
         ]),
 
         const SectionLabel('Bildirimler'),

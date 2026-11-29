@@ -99,7 +99,7 @@ const _store = bool.fromEnvironment('STORE');
 const _home = _store ? GeoPoint2(37.585, 36.937, elevation: 568, name: 'Kahramanmaraş') : GeoPoint2(39.9, 41.27, elevation: 1850, name: 'Erzurum');
 
 Future<void> shot(WidgetTester t, Widget w, String name, {Size size = const Size(412, 915), Duration extra = Duration.zero}) async {
-  if (_store) size = name == '02b_weather_full' ? const Size(390, 3400) : const Size(390, 780);
+  if (_store) size = name == '02b_weather_full' ? const Size(390, 3400) : name.endsWith('_tall') ? const Size(390, 2600) : const Size(390, 780);
   await t.binding.setSurfaceSize(size);
   t.view.devicePixelRatio = _store ? 3 : 2;
   final key = GlobalKey();
@@ -240,6 +240,7 @@ void main() {
               humidity: 62, dewPoint: spT(x) - 6, weatherCode: x.day == 25 && x.hour > 12 ? 61 : 1, gust: x.hour >= 11 && x.hour <= 17 ? 9 : 3.5, surface: spT(x) - 1.5, soil6: 10 + 2 * sin((x.hour - 12) / 24 * 2 * pi))],
         daily: [for (var d = 0; d < 7; d++) DayPoint(date: DateTime(2026, 4, 22 + d), tMax: 16 - (d == 2 ? 4 : 0), tMin: -2 + (d == 2 ? -4 : 0) + d * .6, precipSum: d == 3 ? 6 : 0, snowSum: 0, windMax: 6, weatherCode: d == 3 ? 61 : 1)]);
     await shot(t, GardenScreen(s: spring, now: sp0), '28b_garden_spring', size: const Size(412, 1700));
+    if (_store) await shot(t, GardenScreen(s: spring, now: sp0), '28c_garden_spring_tall');
     await shot(t, const LabScreen(), '03_lab');
     await shot(t, const Paywall(), '04_paywall');
     await shot(t, const SettingsScreen(), '05_settings');
@@ -258,6 +259,11 @@ void main() {
         ('06h_starry', variant(-4, 5, 0, 0, false, snowDepth: .1, at: GeoPoint2(39.9, _lonForSun(-35), elevation: _home.elevation, name: _store ? _home.name : 'Yıldızlı gece')))]) {
       WeatherController.I.debugSet(v, WeatherEngine.analyze(v));
       await shot(t, const AppShell(), name, size: const Size(412, 560));
+    }
+    // Tanıtım videosu için: açık gecede Gök & Ay (uzun, kaydırarak gösterilir)
+    if (_store) {
+      final cn = variant(-2, 5, 0, 0, false);
+      await shot(t, SkyMoonPage(s: cn, a: WeatherEngine.analyze(cn)), '19c_sky_moon_clear_tall');
     }
     // Fırtına: ilk şimşek çakışının tam anı (sahne saati açılıştan beri geçen saniye)
     final storm = variant(17, 96, 95, 6, true, wind: 11);
