@@ -219,3 +219,11 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
 - Düzeltme: genişlik son çizimden (_w), w<120 ya da h<160 iken maskot çizilmez/yürümez, geçersiz dt atlanır, konum her tikte
   sonlu ve aralıkta tutulur, ters sınırlı güvenli _cl(). Test: test/rotation_test.dart (dikey → 0×0 → yatay → dikey;
   --dart-define=SNAP=true ile /tmp/rot görüntüleri).
+
+## 3.3.2+30 — Uçak radarında uçak tipi
+- lib/astro/aircraft_info.dart: dokunulan uçak için icao24 ile tip sorgusu: önce OpenSky
+  (opensky-network.org/api/metadata/aircraft/icao/{hex}), yoksa hexdb.io (/api/v1/aircraft/{hex}); bellekte önbellek.
+  Bilinen tiplere kısa açıklama (AWACS, yakıt ikmal, nakliye, keşif, A380, 747…). Sandbox'tan iki host da kapalıydı →
+  canlı yanıt cihazda doğrulanmalı (anahtar adları: OpenSky manufacturerName/model/typecode/registration/operator/owner;
+  hexdb Manufacturer/Type/ICAOTypeCode/Registration/RegisteredOwners). Test: test/aircraft_info_test.dart (MockClient).
+- Radar bilgi kartında: tip · tip kodu, tescil · işletici, açıklama. Kaynaklar'a ve harita künyesine eklendi.

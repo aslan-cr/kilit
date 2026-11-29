@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' hide Path;
+import '../astro/aircraft_info.dart';
 import '../astro/opensky_service.dart';
 import '../services/weather_repository.dart';
 import 'map_chrome.dart';
@@ -20,6 +21,7 @@ class PlaneRadarScreen extends StatefulWidget {
 class _PlaneRadarScreenState extends State<PlaneRadarScreen> {
   final _map = MapController();
   final _trails = TrailStore();
+  final _acInfo = AircraftInfoService();
   Timer? _timer;
   List<Plane> _planes = [];
   String? _err; bool _busy = false;
@@ -100,7 +102,7 @@ class _PlaneRadarScreenState extends State<PlaneRadarScreen> {
             trailing: Pill(severe ? 'Şiddetli hücre' : 'Canlı', color: severe ? kDanger : kGood, icon: severe ? Icons.warning_amber_rounded : Icons.sensors_rounded)),
         if (_err != null) MapNote(Icons.cloud_off_rounded, _err!),
         const SizedBox(height: 6),
-        const Align(alignment: Alignment.centerLeft, child: MapCredit('Veri: OpenSky ADS-B · Hava: RainViewer + NASA GIBS · ADS-B kapatan uçaklar görünmez')),
+        const Align(alignment: Alignment.centerLeft, child: MapCredit('Veri: OpenSky ADS-B · Uçak tipi: OpenSky / hexdb.io · Hava: RainViewer + NASA GIBS · ADS-B kapatan uçaklar görünmez')),
       ])),
       if (sel != null) Positioned(left: 14, right: 14, bottom: 96, child: Glass(radius: 24, padding: const EdgeInsets.fromLTRB(16, 14, 8, 14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
@@ -111,6 +113,29 @@ class _PlaneRadarScreenState extends State<PlaneRadarScreen> {
           ])),
           IconButton(tooltip: 'Kapat', onPressed: () => setState(() => _sel = null), icon: const Icon(Icons.close_rounded, color: kInkSoft)),
         ]),
+        const SizedBox(height: 8),
+        // Uçak tipi: dokunulan uçak için kayıt veritabanından (OpenSky / hexdb.io)
+        FutureBuilder<AircraftInfo?>(
+          key: ValueKey(sel.icao24),
+          future: _acInfo.lookup(sel.icao24),
+          builder: (_, snap) {
+            final info = snap.data;
+            if (snap.connectionState != ConnectionState.done) {
+              return Text('Uçak tipi aranıyor…', style: T.small.copyWith(fontSize: 12.5));
+            }
+            if (info == null || info.isEmpty) return Text('Uçak tipi bulunamadı', style: T.small.copyWith(fontSize: 12.5));
+            final sub = [if (info.registration != null) 'Tescil ${info.registration}', if (info.operator != null) info.operator!].join(' · ');
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.airplanemode_active_rounded, size: 16, color: kAccent), const SizedBox(width: 6),
+                Expanded(child: Text([info.title ?? 'Bilinmeyen tip', if (info.typecode != null) info.typecode!].join(' · '),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: T.body.copyWith(fontWeight: FontWeight.w800, fontSize: 14.5))),
+              ]),
+              if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 22, top: 1), child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(fontSize: 12))),
+              if (info.note != null) Padding(padding: const EdgeInsets.only(left: 22, top: 3), child: Text(info.note!, style: T.small.copyWith(fontSize: 12, color: kInk, height: 1.3))),
+            ]);
+          },
+        ),
         const SizedBox(height: 10),
         Row(children: [
           Expanded(child: MapStat('İrtifa', '${(sel.baroAltM ?? 0).round()} m')),

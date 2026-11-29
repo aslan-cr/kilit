@@ -363,5 +363,6 @@ Hava kalitesi: Copernicus Atmosfer İzleme Servisi (CAMS) tahmini, Open-Meteo Ai
 
 Hava verisi: Open-Meteo (CC BY 4.0), havalimanı ölçümleri NOAA Aviation Weather Center, uzay havası NOAA SWPC. Uçaklar: OpenSky Network. Uydular: CelesTrak. Yol tarifi: OSRM. Yer arama: Photon (komoot), Overpass API (OpenStreetMap).
 
+Uçak tipi ve tescil bilgisi: OpenSky Network uçak veritabanı ve hexdb.io (dokunulan uçak için sorgulanır).
 Bahçe & tarla: sulama hesabı FAO-56 Hargreaves yöntemiyle (Allen ve ark., 1998, FAO Sulama ve Drenaj Yayını 56); toprak sıcaklıkları Open-Meteo tahmininden. Çimlenme sıcaklıkları genel kabul gören yaklaşık değerlerdir.
 Bulutlar, dağlar ve gökyüzü uygulamanın kendi kodu ile çizilir.''';
