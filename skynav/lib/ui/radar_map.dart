@@ -57,9 +57,10 @@ class _RadarMapCardState extends State<RadarMapCard> {
               urlTemplate: _sat
                   ? 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg'
                   : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.skynav.app',
+              userAgentPackageName: 'com.skynav.app', maxNativeZoom: _sat ? 9 : 19,
             ),
-            if (_radarUrl != null) Opacity(opacity: .7, child: TileLayer(urlTemplate: _radarUrl!, userAgentPackageName: 'com.skynav.app')),
+            // RainViewer ücretsiz radar karoları en fazla 7. yakınlaştırma (üstü büyütülerek gösterilir)
+            if (_radarUrl != null) Opacity(opacity: .7, child: TileLayer(urlTemplate: _radarUrl!, userAgentPackageName: 'com.skynav.app', maxNativeZoom: 7)),
             MarkerLayer(markers: [Marker(point: ctr, width: 22, height: 22, child: const Icon(Icons.circle, color: kAccent, size: 18))]),
           ],
         ))),

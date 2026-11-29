@@ -80,8 +80,10 @@ class _PlaneRadarScreenState extends State<PlaneRadarScreen> {
             urlTemplate: _weather
                 ? 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg'
                 : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.skynav.app', maxNativeZoom: 9),
-          if (_weather && _radarUrl != null) Opacity(opacity: .75, child: TileLayer(urlTemplate: _radarUrl!, userAgentPackageName: 'com.skynav.app')),
+            userAgentPackageName: 'com.skynav.app', maxNativeZoom: _weather ? 9 : 19),
+          // RainViewer ücretsiz radar karoları en fazla 7. yakınlaştırma; daha yakında 7'deki karo büyütülür
+          // (yoksa sunucu "Zoom Level Not Supported" yazılı resim döndürür)
+          if (_weather && _radarUrl != null) Opacity(opacity: .75, child: TileLayer(urlTemplate: _radarUrl!, userAgentPackageName: 'com.skynav.app', maxNativeZoom: 7)),
           PolylineLayer(polylines: [
             for (final p in _planes) ...[
               if (_trails.trail(p.icao24).length > 1) Polyline(points: [for (final t in _trails.trail(p.icao24)) LatLng(t.$1, t.$2)], color: (p.militaryHint ? kDanger : kAccent).withValues(alpha: .6), strokeWidth: 2),

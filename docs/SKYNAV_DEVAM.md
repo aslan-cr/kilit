@@ -227,3 +227,8 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   canlı yanıt cihazda doğrulanmalı (anahtar adları: OpenSky manufacturerName/model/typecode/registration/operator/owner;
   hexdb Manufacturer/Type/ICAOTypeCode/Registration/RegisteredOwners). Test: test/aircraft_info_test.dart (MockClient).
 - Radar bilgi kartında: tip · tip kodu, tescil · işletici, açıklama. Kaynaklar'a ve harita künyesine eklendi.
+
+## 3.3.3+31 — Radarda "Zoom Level Not Supported"
+- RainViewer ücretsiz radar karoları artık en fazla 7. yakınlaştırmada; üstünde sunucu "Zoom Level Not Supported" yazılı
+  resim döndürüyor. Uçak radarı (maxZoom 11) ve yağış radarı kartında RainViewer TileLayer'a maxNativeZoom: 7
+  (flutter_map 7'deki karoyu büyütür). GIBS MODIS 9, OSM 19.
