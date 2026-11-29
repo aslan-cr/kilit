@@ -200,3 +200,14 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   SHA-256 A9:68:F1:77:82:0E:2D:62:77:8A:7A:26:B6:C2:7E:B3:1C:AF:16:A5:55:F7:EC:1E:7A:B4:1A:9E:FC:44:AE:CF.
 - Play'e her yeni sürümde pubspec versionCode +1 olmalı (Play aynı kodu reddeder).
 - Firestore kuralları (silme izinleri) kullanıcı tarafından Firebase konsolunda yayınlandı (skynav-af288).
+
+## 3.3.0+28 — Maskot
+- lib/ui/mascot.dart: MascotPainter (200×260 birim kutu, zemin y=246), 4 hâl: <3° kardan adam, 3–10° eriyen (yüzü yamulmuş),
+  10–20° çamur adam, ≥20° güneş adam. İmzası SkyNav mavisi atkı (_scarf). Önizleme: test/shots/mascot_preview_test.dart.
+- lib/ui/mascot_stroll.dart: HeroScene içinde (yalnızca ana sahne, canlı pencerede yok). nearRidgeY = mountains.frag "ln"
+  katmanının sırt formülü (shader değişirse bunu da güncelle!). Yürüme aralığı genişliğin %46–82'si (sol alttaki yazılara ve
+  sağ alttaki büyütme düğmesine çarpmaz). Ticker ile; "hareketi azalt" açıksa yürümez.
+- lib/engine/mascot_talk.dart: mascotLines (gerçek veriden; yağış geliyor, uyarılar, soğuk/sıcak, rüzgâr, UV, sis, bu gece don,
+  açık gecede gezegen, maskotun kendi hâli, yarın). Ad: Ayarlar > Görünüm > Maskot (Hive 'mascot_name', 'mascot_off');
+  ad yoksa Google hesabının ilk adı, o da yoksa hitapsız. Test: test/mascot_test.dart.
+- Ana ekran önizleme videosu: test/shots/mascot_stroll_preview_test.dart (--dart-define=TEMP=6 --dart-define=SECS=9).
