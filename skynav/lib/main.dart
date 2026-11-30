@@ -112,6 +112,8 @@ class _SkyNavAppState extends State<SkyNavApp> with WidgetsBindingObserver {
   }
 
   Future<void> _boot() async {
+    // Son kaydedilen hava verisi hemen ekranda (konum ve ağ beklenmez)
+    WeatherController.I.warmStart().catchError((_) {});
     L10n.setFromLocale(PlatformDispatcher.instance.locale.languageCode);
     Voice.init(L10n.ttsTag);
     BillingService.I.init();
@@ -128,7 +130,8 @@ class _SkyNavAppState extends State<SkyNavApp> with WidgetsBindingObserver {
     WeatherController.I.addListener(() {
       final w = WeatherController.I;
       IconService.maybeUpdate(w.analysis, w.confirmed);
-      if (w.confirmed != null && w.analysis != null) WidgetService.updateWeather(w.confirmed!, w.analysis!);
+      // Açılıştaki kayıtlı veriyle değil, taze veriyle widget çiz (widget 5 dk'da bir yenilenir)
+      if (w.confirmed != null && w.analysis != null && !w.confirmed!.fromCache) WidgetService.updateWeather(w.confirmed!, w.analysis!);
     });
     Background.start().catchError((_) {});
     if (WidgetService.speedEnabled) WidgetService.startSpeedTracking();

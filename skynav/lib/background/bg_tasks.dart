@@ -12,6 +12,10 @@ import '../services/icon_service.dart';
 import '../services/notify_service.dart';
 import '../services/open_meteo_service.dart';
 import '../services/shared_state.dart';
+import '../ui/clouds.dart' show CloudShader;
+import '../ui/scene_shaders.dart' show MountainShader;
+import '../ui/sky_bodies.dart' show MoonRenderer;
+import '../widgets/widget_art.dart';
 
 const _task = 'skynav_alarm_check';
 const iconTask = 'skynav_icon_apply';
@@ -31,6 +35,11 @@ void callbackDispatcher() {
       final s = await OpenMeteoService().fetch(p);
       final a = WeatherEngine.analyze(s, biasCorrection: sp.getDouble('sn_bias') ?? 0);
       await IconService.updateFromBackground(a, s);
+      // Hava ve Mini widget'ları uygulama açılmadan güncellenir (saf tuval; GPU programları yüklenemezse düz çizim)
+      try {
+        await Future.wait([CloudShader.load(), MountainShader.load(), MoonRenderer.load()]).timeout(const Duration(seconds: 8));
+      } catch (_) {}
+      try { await WidgetArt.refresh(s, a).timeout(const Duration(seconds: 60)); } catch (e) { debugPrint('bg widget: $e'); }
       // Hava uyarıları (önem sırasıyla); her uyarı en fazla 6 saatte bir. Ayarlardan kapatılabilir.
       if (sp.getBool('sn_alerts_off') != true) {
         final now = DateTime.now();

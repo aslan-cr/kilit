@@ -242,3 +242,18 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
 - Anlaşılır dil varsayılan açık (Plain.load defaultValue: true).
 - Büyük yazı sağlamlaştırma: BentoRow yüksekliği yazı ölçeğiyle %15'e kadar artar; rüzgâr pusulası esnek; basınç değeri
   FittedBox; BlockHead sağ bilgisi Flexible + ellipsis. large_text_test 'details_open' açık çalışır.
+
+## 3.5.0+33 — Hareketli widget, anında açılış, arka planda widget
+- Anında açılış: OpenMeteoService.fetch son ham yanıtı (forecast, models, ensemble, air) getApplicationSupportDirectory/
+  wx_last.json'a yazar (tmp+rename). WeatherController.warmStart (main _boot başında) en fazla 6 saatlik bu veriyi
+  fromCache:true olarak hemen gösterir; taze veri her zamanki doğrulama ile yerine geçer. Arka plan görevi de aynı fetch'i
+  kullandığı için dosyayı 15 dk'da bir tazeler. Önbellekli veriyle widget çizilmez (main listener).
+- Widget'lar saf tuvalle: lib/widgets/widget_art.dart (WidgetArt.weather/mini → PNG; paintSceneStill hero_scene.dart'ta).
+  HomeWidget.renderFlutterWidget arka planda çalışmaz (implicitView yok), bu yüzden Hava ve Mini bununla çizilir;
+  bg_tasks GPU programlarını 8 sn zaman aşımıyla yüklemeyi dener (olmazsa düz çizim), sonra WidgetArt.refresh.
+  Saatlik/Ay/Kayak/Hava kalitesi widget'ları hâlâ uygulama açılınca (renderFlutterWidget) yenilenir.
+- Animasyon: 6 kare (t = 12 + i·0,2), anahtarlar '<key>_f0..f5'; Kotlin WidgetFrames.kt + res/layout/widget_anim.xml
+  (ViewFlipper autoStart, 200 ms). Bellek sınırı aşılırsa (IllegalArgumentException) tek kareye düşer.
+- Ayarlar > Bildirimler > Arka planda güncelleme: MainActivity 'batteryUnrestricted' (PowerManager) ve 'batterySettings'
+  (ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS; izin gerektirmez — REQUEST_IGNORE_BATTERY_OPTIMIZATIONS KULLANILMADI, Play politikası).
+- Önizleme: test/shots/widget_art_preview_test.dart → /tmp/widget_art.

@@ -1,9 +1,12 @@
 // Open-Meteo tabanlı anlık görüntü (WeatherSnapshot) servisi. Saf Dart.
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 
 import '../data/models.dart';
+import 'package:path_provider/path_provider.dart';
 import 'api_client.dart';
 
 /// Forecast ve model kıyaslaması zorunludur (hata -> exception).
@@ -47,13 +50,47 @@ class OpenMeteoService {
       _ensembleSafe(p),
       _airSafe(p),
     ]);
-    return _build(
-      p,
-      asMap(res[0]),
-      asMap(res[1]),
-      res[2] as _Ensemble,
-      res[3] as _Air,
-    );
+    final snap = _build(p, asMap(res[0]), asMap(res[1]), res[2] as _Ensemble, res[3] as _Air);
+    // Son ham yanıt dosyaya: uygulama açılışta beklemeden gösterir (arka plan görevi de yazar; Hive değil)
+    await _saveLast(p, res);
+    return snap;
+  }
+
+  // ── Son veri önbelleği (dosya) ──────────────────────────────────────────
+  static Future<File> _lastFile() async => File('${(await getApplicationSupportDirectory()).path}/wx_last.json');
+
+  static Future<void> _saveLast(GeoPoint2 p, List<Object?> res) async {
+    try {
+      final e = res[2] as _Ensemble, a = res[3] as _Air;
+      final body = jsonEncode({
+        'v': 1, 't': DateTime.now().millisecondsSinceEpoch, 'p': p.toJson(), 'f': res[0], 'mm': res[1],
+        'ens': [e.members, e.snowProb, e.rainProb], 'air': [a.pm10, a.pm25, a.dust],
+      });
+      final f = await _lastFile();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(body, flush: true);
+      await tmp.rename(f.path); // yarım yazılmış dosya okunmasın
+    } catch (_) {}
+  }
+
+  /// En son indirilen hava verisi (en fazla [maxAge] eski); yoksa null. Açılışta anında göstermek için.
+  static Future<WeatherSnapshot?> loadLast({Duration maxAge = const Duration(hours: 6)}) async {
+    try {
+      final f = await _lastFile();
+      if (!await f.exists()) return null;
+      final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      final t = DateTime.fromMillisecondsSinceEpoch((j['t'] as num).toInt());
+      if (DateTime.now().difference(t) > maxAge) return null;
+      final e = j['ens'] as List, a = j['air'] as List;
+      final snap = OpenMeteoService()._build(
+        GeoPoint2.fromJson((j['p'] as Map).cast<String, dynamic>()), asMap(j['f']), asMap(j['mm']),
+        _Ensemble(members: (e[0] as num).toInt(), snowProb: (e[1] as num).toDouble(), rainProb: (e[2] as num).toDouble()),
+        _Air(pm10: (a[0] as num).toDouble(), pm25: (a[1] as num).toDouble(), dust: (a[2] as num).toDouble()),
+      );
+      return snap.copyWith(fromCache: true);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Hafif istek: yalnızca anlık durum ve bugünün en yüksek/en düşüğü (Yerlerim kartları).

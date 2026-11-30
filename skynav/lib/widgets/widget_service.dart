@@ -8,32 +8,24 @@ import '../services/weather_repository.dart';
 import '../services/store.dart';
 import '../pro/pro_service.dart';
 import '../services/ski_service.dart';
+import 'widget_art.dart';
 import 'widget_faces.dart';
 
 class WidgetService {
-  static const _weather = 'com.skynav.skynav.SkyWeatherWidget';
   static const _speed = 'com.skynav.skynav.SkySpeedWidget';
   static DateTime _lastW = DateTime.fromMillisecondsSinceEpoch(0), _lastS = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// 1) Hava, Kar & Gökyüzü Radarı widget'ı (ücretsiz).
+  /// 1) Hava ve Mini widget'ları: saf tuvalle, kare kare (arka plan görevi de aynısını yapar → widget_art.dart).
+  ///    Diğer widget'lar (saatlik, Ay, kayak, hava kalitesi) uygulama açıkken yenilenir.
   static Future<void> updateWeather(WeatherSnapshot s, Analysis a) async {
     if (DateTime.now().difference(_lastW) < const Duration(minutes: 5)) return;
     _lastW = DateTime.now();
-    final name = switch (a.kind) { PrecipKind.snow => 'Kar', PrecipKind.lentilSnow => 'Mercimek karı', PrecipKind.blizzard => 'Tipi', PrecipKind.sleet => 'Karla karışık', PrecipKind.rain => 'Yağmur', PrecipKind.none => s.cloudCover > 60 ? 'Bulutlu' : (s.isDay ? 'Açık' : 'Açık gece') };
-    final line2 = s.cloudCover > 75 && !s.isDay ? 'Yıldız yok kanki' : (!s.isDay ? 'Yıldız netliği %${a.starClarity.round()}' : 'Rüzgâr ${s.windSpeed.toStringAsFixed(0)} m/s · nem %${s.humidity.round()}');
-    try {
-      await HomeWidget.renderFlutterWidget(
-        WeatherWidgetFace(s: s, a: a, place: s.place.name.isEmpty ? 'Konumum' : s.place.name, condition: name, line2: line2, today: _today(s)),
-        key: 'weather_img', logicalSize: const Size(320, 160), pixelRatio: 3,
-      );
-      await HomeWidget.updateWidget(qualifiedAndroidName: _weather);
-    } catch (_) {}
+    try { await WidgetArt.refresh(s, a); } catch (_) {}
     await _renderExtras(s, a);
   }
 
   static const _hourly = 'com.skynav.skynav.SkyHourlyWidget';
   static const _moon = 'com.skynav.skynav.SkyMoonWidget';
-  static const _mini = 'com.skynav.skynav.SkyMiniWidget';
   static const _ski = 'com.skynav.skynav.SkySkiWidget';
   static const _air = 'com.skynav.skynav.SkyAirWidget';
 
@@ -55,7 +47,6 @@ class WidgetService {
     }
     await one(_hourly, 'hourly_img', HourlyWidgetFace(s: s, place: place, now: now), const Size(320, 160));
     await one(_moon, 'moon_img', MoonWidgetFace(lat: s.place.lat, lon: s.place.lon, now: now), const Size(160, 160));
-    await one(_mini, 'mini_img', MiniWidgetFace(s: s, a: a, place: place, today: _today(s), now: now), const Size(160, 160));
     await one(_air, 'air_img', AirWidgetFace(s: s, place: place), const Size(160, 160));
     // Kayak: yalnızca widget eklenmişse ağdan alınır (30 dk saklanır); en yakın merkez
     if (want(_ski)) {
@@ -69,11 +60,6 @@ class WidgetService {
     }
   }
 
-  static DayPoint? _today(WeatherSnapshot s) {
-    final n = DateTime.now();
-    for (final d in s.daily) { if (d.date.year == n.year && d.date.month == n.month && d.date.day == n.day) return d; }
-    return null;
-  }
 
   /// 2) Bağımsız Araç Hızı & Yol Koşulları widget'ı (Pro).
   static Future<void> updateSpeed(double speedMs, {String gText = 'G 0.0', int driftLevel = 0}) async {

@@ -250,6 +250,11 @@ class SceneStill extends StatelessWidget {
   Widget build(BuildContext context) => CustomPaint(size: Size.infinite, painter: _ScenePainter(s, a, wxFromNow(s, a), 12, _Particles(Random(7)), _Part.all));
 }
 
+/// Sahneyi doğrudan bir tuvale çizer (widget görüntüsü; arka plan görevinde de çalışır, ekran gerekmez).
+/// [t]: sahne zamanı (saniye) — farklı t ile kareler kar/yağmur hareketini verir.
+void paintSceneStill(Canvas c, Size size, WeatherSnapshot s, Analysis a, {double t = 12}) =>
+    _ScenePainter(s, a, wxFromNow(s, a), t, _Particles(Random(7)), _Part.all).paint(c, size);
+
 enum _Part { back, front, all }
 
 class _ScenePainter extends CustomPainter {

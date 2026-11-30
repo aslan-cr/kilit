@@ -14,7 +14,7 @@ import '../services/cloud_backup.dart';
 import '../services/store.dart';
 import '../services/weather_repository.dart';
 import '../widgets/widget_service.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, MethodChannel;
 import '../services/icon_service.dart';
 import '../services/notify_service.dart';
 import '../services/shared_state.dart';
@@ -28,7 +28,7 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
   String _ver = '';
   int _taps = 0;
   bool _devUnlocked = Store.prefs.get('dev_unlocked', defaultValue: false) as bool;
@@ -36,8 +36,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    PackageInfo.fromPlatform().then((p) => setState(() => _ver = '${p.version}+${p.buildNumber}'));
+    PackageInfo.fromPlatform().then((p) { if (mounted) setState(() => _ver = '${p.version}+${p.buildNumber}'); });
+    WidgetsBinding.instance.addObserver(this);
+    _readBg();
   }
+
+  @override
+  void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
 
   void _tapVersion() async {
     _taps++;
@@ -188,6 +193,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Glass(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: out));
   }
 
+  /// Pil optimizasyonundan muaf mı (null: bilinmiyor). Ayarlardan dönünce yeniden okunur.
+  bool? _bgFree;
+  Future<void> _readBg() async {
+    try { final v = await const MethodChannel('skynav/native').invokeMethod<bool>('batteryUnrestricted'); if (mounted) setState(() => _bgFree = v); } catch (_) {}
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) { if (state == AppLifecycleState.resumed) _readBg(); }
+
   @override
   Widget build(BuildContext context) {
     final user = AuthService.user;
@@ -235,6 +249,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         const SectionLabel('Bildirimler'),
         _group([
+          _tile(Icons.battery_charging_full_rounded, _bgFree == true ? kGood : kWarn, 'Arka planda güncelleme',
+              sub: _bgFree == true
+                  ? 'Açık: widget\'lar, logo ve bildirimler uygulama kapalıyken de 15 dakikada bir güncellenir'
+                  : 'Telefon pil tasarrufu için SkyNav\'ı durdurabilir; widget ve logo güncellenmeyebilir. Dokun, SkyNav için "Kısıtlama yok / optimize etme" seç',
+              onTap: () async {
+                try { await const MethodChannel('skynav/native').invokeMethod('batterySettings'); } catch (_) {}
+              }),
           _tile(Icons.notifications_active_outlined, kDanger, 'Hava uyarıları', sub: 'Fırtına, buzlanma, yoğun kar, tipi · arka planda 15 dakikada bir',
               trailing: Switch(value: SharedState.cached?.getBool('sn_alerts_off') != true, onChanged: (v) async {
                 final p = await SharedState.get();

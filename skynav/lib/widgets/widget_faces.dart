@@ -185,7 +185,7 @@ class MiniWidgetFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = Nowcast.of(s.nowcast, now);
-    final note = n.any ? _short(n) : (today == null ? '' : '↑ ${deg(today!.tMax)}  ↓ ${deg(today!.tMin)}');
+    final note = n.any ? short(n) : (today == null ? '' : '↑ ${deg(today!.tMax)}  ↓ ${deg(today!.tMin)}');
     TextStyle w(double size, FontWeight fw, {double al = 1}) => TextStyle(fontFamily: 'Inter', fontSize: size, fontWeight: fw, color: Colors.white.withValues(alpha: al), height: 1.15,
         shadows: const [Shadow(color: Color(0x330D1F38), blurRadius: 8)]);
     return ClipRRect(
@@ -203,7 +203,7 @@ class MiniWidgetFace extends StatelessWidget {
     );
   }
 
-  static String _short(Nowcast n) {
+  static String short(Nowcast n) {
     final noun = n.snow ? 'Kar' : 'Yağmur';
     if (n.startsIn != null) return n.startsIn! <= 5 ? '$noun başlıyor' : '$noun ${n.startsIn} dk sonra';
     if (n.endsIn != null) return '$noun ${n.endsIn} dk sonra diner';

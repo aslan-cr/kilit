@@ -11,6 +11,11 @@ class WhatsNew extends StatelessWidget {
   const WhatsNew({super.key});
 
   static const _groups = <(IconData, Color, Color, String, List<String>)>[
+    (Icons.bolt_rounded, kWarn, kBentoPeach, 'Daha hızlı, canlı widget', [
+      'Uygulama açılınca son hava durumu beklemeden ekranda; yenisi gelince sessizce değişir',
+      'Hava ve Mini widget hareketli: kar yağar, yağmur akar, yıldızlar parlar',
+      'Widget ve logo uygulamaya girmeden 15 dakikada bir güncellenir (Ayarlar > Arka planda güncelleme)',
+    ]),
     (Icons.spa_outlined, kGood, kBentoMint, 'Daha sade', [
       'Ana ekranda günlük bilgiler önde; teknik ölçümler "Tüm ayrıntılar" düğmesinin altında',
       'Anlaşılır dil artık baştan açık · 3B Harita kaldırıldı, alt menü 4 sekme',

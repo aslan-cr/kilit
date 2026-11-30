@@ -67,6 +67,20 @@ class WeatherController extends ChangeNotifier {
     return true;
   }
 
+  /// Açılışta: son indirilen veri (uygulama ya da arka plan görevi kaydeder) beklemeden gösterilir;
+  /// taze veri gelince her zamanki gibi doğrulanıp sessizce yerine geçer.
+  Future<void> warmStart() async {
+    if (confirmed != null) return;
+    final snap = await OpenMeteoService.loadLast();
+    if (snap == null || confirmed != null) return;
+    final bias = (Store.prefs.get('bias_c', defaultValue: 0.0) as num).toDouble();
+    final a = WeatherEngine.analyze(snap, biasCorrection: bias);
+    if (Validator.verify(snap, a, integrityOk: _integrity())) {
+      confirmed = snap; analysis = a; lab = computeLab(snap, a);
+      notifyListeners();
+    }
+  }
+
   Future<void> setPlace(GeoPoint2 p) async { _place = p; _lastFetch = DateTime.fromMillisecondsSinceEpoch(0); _mountains = const []; await refresh(force: true); }
   Future<void> useGps() async { _place = null; await refresh(force: true); }
 
