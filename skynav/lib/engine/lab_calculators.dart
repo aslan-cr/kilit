@@ -7,13 +7,16 @@ import 'formulas.dart';
 /// Tüm hesaplayıcıların çıktı listesi.
 List<LabResult> computeLab(WeatherSnapshot s, Analysis a, {DateTime? now}) {
   final t = now ?? s.fetchedAt;
-  final hasDaily = s.daily.isNotEmpty;
-  final tMinToday = hasDaily ? s.daily.first.tMin : s.temp;
-  final sunset = hasDaily ? s.daily.first.sunset : null;
+  // Liste geçmiş günlerle başlar: "bugün" tarihle bulunur, sonraki saatler şimdiden itibaren alınır
+  final todays = s.daily.where((d) => d.date.year == t.year && d.date.month == t.month && d.date.day == t.day);
+  final today = todays.isEmpty ? null : todays.first;
+  final tMinToday = today?.tMin ?? s.temp;
+  final sunset = today?.sunset;
+  final ahead = s.hourly.where((h) => !h.time.isBefore(t.subtract(const Duration(minutes: 59)))).toList();
   final snowCm = (s.snowDepthM ?? 0) * 100;
   final wbv = s.wetBulb ?? wetBulbC(s.temp, s.humidity);
   final wind = s.windSpeed;
-  final rainSoon = s.hourly.take(6).any((h) => h.precip > 0.2);
+  final rainSoon = ahead.take(6).any((h) => h.precip > 0.2);
 
   final out = <LabResult>[];
 
@@ -297,7 +300,7 @@ List<LabResult> computeLab(WeatherSnapshot s, Analysis a, {DateTime? now}) {
 
   // 19. Migren/Eklem Basınç Uyarısı
   {
-    final temps = s.hourly.take(12).map((h) => h.temp).toList();
+    final temps = ahead.take(12).map((h) => h.temp).toList();
     final range = temps.isEmpty
         ? 0.0
         : temps.reduce((x, y) => x > y ? x : y) - temps.reduce((x, y) => x < y ? x : y);

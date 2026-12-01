@@ -507,9 +507,16 @@ class _Models extends StatelessWidget {
           ])),
           Pill('Güven %${a.confidence.round()}', color: kGood),
         ]),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
+        if (s.blendModels >= 2) Text('Sıcaklık ${s.blendModels} hava modelinin ağırlıklı ortalamasıdır.', style: T.small),
+        if (s.obsCorrection != null && s.obsStation != null)
+          Text(s.obsCorrection!.abs() < .3
+              ? 'Anlık sıcaklık ${s.obsStation} istasyonunun ölçümüyle uyumlu.'
+              : 'Anlık sıcaklık ${s.obsStation} istasyonunun gerçek ölçümüyle düzeltildi (${s.obsCorrection! > 0 ? '+' : '−'}${s.obsCorrection!.abs().toStringAsFixed(1)}°).',
+              style: T.small),
+        const SizedBox(height: 6),
         for (final e in s.modelTemp24h.entries) Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(children: [
-          SizedBox(width: Plain.on ? 92 : 64, child: Text(Plain.on ? _modelHome(e.key) : e.key.toUpperCase(), style: T.label.copyWith(color: kInk))),
+          SizedBox(width: Plain.on ? 92 : 64, child: Text(Plain.on ? _modelHome(e.key) : _modelShort(e.key), style: T.label.copyWith(color: kInk))),
           Expanded(child: Text('${e.value.toStringAsFixed(1)}° ortalama', style: T.body.copyWith(fontSize: 14))),
           Text('${(s.modelPrecip24h[e.key] ?? 0).toStringAsFixed(1)} mm', style: T.body.copyWith(fontSize: 14, color: kSnow, fontWeight: FontWeight.w700)),
         ])),
@@ -517,9 +524,12 @@ class _Models extends StatelessWidget {
 }
 
 /// Hava modelinin hangi ülkenin merkezinden geldiği (anlaşılır dil).
-String _modelHome(String k) => switch (k.toLowerCase()) {
-      'ecmwf' => 'AVRUPA', 'gfs' => 'ABD', 'icon' => 'ALMANYA', 'gem' => 'KANADA', _ => k.toUpperCase(),
+String _modelHome(String k) => switch (_modelShort(k)) {
+      'ECMWF' => 'AVRUPA', 'GFS' => 'ABD', 'ICON' => 'ALMANYA', 'GEM' => 'KANADA', final x => x,
     };
+
+/// "ecmwf_ifs025" → "ECMWF".
+String _modelShort(String k) => k.split('_').first.toUpperCase();
 
 class _MiniStat extends StatelessWidget {
   final String l, v;

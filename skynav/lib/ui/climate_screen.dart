@@ -14,8 +14,9 @@ TextStyle _st(double size, FontWeight w, Color c, {double ls = 0, double? h}) =>
 /// "Normalden 4° soğuk": bugünün en yüksek tahmini, 30 yıllık normal en yüksekle.
 String? climateTeaser(WeatherSnapshot s, DateTime now) {
   final n = ClimateService.cached(s.place);
-  if (n == null || s.daily.isEmpty) return null;
-  final d = s.daily.first.tMax - n.maxOn(now);
+  final today = s.daily.where((d) => d.date.year == now.year && d.date.month == now.month && d.date.day == now.day);
+  if (n == null || today.isEmpty) return null;
+  final d = today.first.tMax - n.maxOn(now);
   if (d.abs() < 1) return 'Bugün tam mevsim normalinde';
   return 'Bugün normalden ${d.abs().round()}° ${d < 0 ? 'soğuk' : 'sıcak'}';
 }

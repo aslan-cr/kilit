@@ -275,7 +275,8 @@ void showHourSheet(BuildContext context, HourPoint h) {
         crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 2.1,
         children: [
           tile(snow ? Icons.ac_unit_rounded : Icons.water_drop_outlined, kSnow, snow ? 'Kar' : 'Yağış',
-              snow ? '${h.snowfall.toStringAsFixed(1)} cm' : '${h.precip.toStringAsFixed(1)} mm'),
+              snow ? '${h.snowfall.toStringAsFixed(1)} cm' : '${h.precip.toStringAsFixed(1)} mm',
+              sub: h.precipProb.isFinite ? 'İhtimal %${h.precipProb.round()}' : null),
           tile(Icons.air_rounded, kGood, 'Rüzgâr', Plain.wind(h.windSpeed),
               sub: '${Plain.windFrom(h.windDir, windDirName(h.windDir), noun: true)}${h.gust.isFinite ? ' · ${Plain.t('hamle', 'ani esinti')} ${Plain.wind(h.gust, digits: 0)}' : ''}'),
           tile(Icons.cloud_outlined, kInkSoft, 'Bulut', '%${h.cloud.round()}'),

@@ -29,10 +29,17 @@ class HourPoint {
   /// Toprak sıcaklığı: yüzey (0 cm) ve 6 cm; veri yoksa NaN.
   final double surface, soil6;
   final int weatherCode;
+  /// Yağış ihtimali (0-100); veri yoksa NaN.
+  final double precipProb;
   const HourPoint({required this.time, required this.temp, required this.precip,
       required this.snowfall, required this.windSpeed, required this.windDir,
       required this.cloud, required this.humidity, required this.dewPoint, required this.weatherCode,
-      this.pressure = double.nan, this.uv = double.nan, this.gust = double.nan, this.surface = double.nan, this.soil6 = double.nan});
+      this.pressure = double.nan, this.uv = double.nan, this.gust = double.nan, this.surface = double.nan, this.soil6 = double.nan,
+      this.precipProb = double.nan});
+
+  HourPoint withTemp(double t, {double? dew}) => HourPoint(time: time, temp: t, precip: precip, snowfall: snowfall, windSpeed: windSpeed,
+      windDir: windDir, cloud: cloud, humidity: humidity, dewPoint: dew ?? dewPoint, weatherCode: weatherCode, pressure: pressure, uv: uv,
+      gust: gust, surface: surface, soil6: soil6, precipProb: precipProb);
 }
 
 class DayPoint {
@@ -40,17 +47,25 @@ class DayPoint {
   final double tMax, tMin, precipSum, snowSum, windMax;
   final int weatherCode;
   final DateTime? sunrise, sunset;
+  /// Günün en yüksek yağış ihtimali (0-100); veri yoksa NaN.
+  final double precipProb;
   const DayPoint({required this.date, required this.tMax, required this.tMin,
       required this.precipSum, required this.snowSum, required this.windMax,
-      required this.weatherCode, this.sunrise, this.sunset});
+      required this.weatherCode, this.sunrise, this.sunset, this.precipProb = double.nan});
+
+  DayPoint withTemps(double max, double min) => DayPoint(date: date, tMax: max, tMin: min, precipSum: precipSum, snowSum: snowSum,
+      windMax: windMax, weatherCode: weatherCode, sunrise: sunrise, sunset: sunset, precipProb: precipProb);
 }
 
 class MetarObs {
   final String icao, raw;
   final double? tempC, dewC, windKt, windDir, visibilityM, pressureHpa;
   final double distanceKm;
+  /// Gözlem zamanı ve istasyon yüksekliği (m); yoksa null.
+  final DateTime? obsTime;
+  final double? elevationM;
   const MetarObs({required this.icao, required this.raw, required this.distanceKm,
-      this.tempC, this.dewC, this.windKt, this.windDir, this.visibilityM, this.pressureHpa});
+      this.tempC, this.dewC, this.windKt, this.windDir, this.visibilityM, this.pressureHpa, this.obsTime, this.elevationM});
 }
 
 /// Bir yerin anlık özeti (Yerlerim kartları): hafif istekten.
@@ -109,6 +124,14 @@ class WeatherSnapshot {
   final MetarObs? metar;
   final List<Mountain> mountains;
 
+  /// Tahmin noktasının (model ızgarası) yüksekliği, m (Open-Meteo "elevation").
+  final double? gridElevation;
+  /// Sıcaklığı ortalanan model sayısı (0: tek model).
+  final int blendModels;
+  /// Yakın istasyon ölçümüyle yapılan anlık sıcaklık düzeltmesi (°C) ve istasyon; yoksa null.
+  final double? obsCorrection;
+  final String? obsStation;
+
   const WeatherSnapshot({
     required this.place, required this.fetchedAt, this.fromCache = false,
     required this.temp, required this.feelsLike, required this.humidity,
@@ -124,22 +147,27 @@ class WeatherSnapshot {
     this.modelTemp24h = const {}, this.modelPrecip24h = const {},
     this.aqPm10 = 0, this.aqPm25 = 0, this.aqDust = 0,
     this.metar, this.mountains = const [],
+    this.gridElevation, this.blendModels = 0, this.obsCorrection, this.obsStation,
   });
 
-  WeatherSnapshot copyWith({bool? fromCache, List<Mountain>? mountains, MetarObs? metar}) =>
+  WeatherSnapshot copyWith({bool? fromCache, List<Mountain>? mountains, MetarObs? metar,
+          double? temp, double? feelsLike, double? dewPoint, double? wetBulb, List<HourPoint>? hourly, List<DayPoint>? daily,
+          double? obsCorrection, String? obsStation}) =>
       WeatherSnapshot(
         place: place, fetchedAt: fetchedAt, fromCache: fromCache ?? this.fromCache,
-        temp: temp, feelsLike: feelsLike, humidity: humidity, dewPoint: dewPoint,
+        temp: temp ?? this.temp, feelsLike: feelsLike ?? this.feelsLike, humidity: humidity, dewPoint: dewPoint ?? this.dewPoint,
         pressure: pressure, windSpeed: windSpeed, windDir: windDir, windGust: windGust,
         cloudCover: cloudCover, cloudHigh: cloudHigh, precip: precip, snowfall: snowfall,
         visibilityM: visibilityM, cape: cape, uv: uv, freezingLevelM: freezingLevelM,
-        snowDepthM: snowDepthM, wetBulb: wetBulb, weatherCode: weatherCode, isDay: isDay,
+        snowDepthM: snowDepthM, wetBulb: wetBulb ?? this.wetBulb, weatherCode: weatherCode, isDay: isDay,
         soil0: soil0, soil6: soil6, soil18: soil18, soil54: soil54, soil0Past3dAvg: soil0Past3dAvg,
-        pressureLevels: pressureLevels, hourly: hourly, daily: daily, nowcast: nowcast,
+        pressureLevels: pressureLevels, hourly: hourly ?? this.hourly, daily: daily ?? this.daily, nowcast: nowcast,
         ensembleMembers: ensembleMembers, ensembleSnowProb: ensembleSnowProb,
         ensembleRainProb: ensembleRainProb, modelTemp24h: modelTemp24h,
         modelPrecip24h: modelPrecip24h, aqPm10: aqPm10, aqPm25: aqPm25, aqDust: aqDust,
         metar: metar ?? this.metar, mountains: mountains ?? this.mountains,
+        gridElevation: gridElevation, blendModels: blendModels,
+        obsCorrection: obsCorrection ?? this.obsCorrection, obsStation: obsStation ?? this.obsStation,
       );
 }
 

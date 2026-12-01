@@ -6,9 +6,11 @@ import '../engine/alerts.dart';
 import '../engine/brief.dart';
 import '../engine/garden.dart' show frostNotice;
 import '../engine/nowcast.dart';
+import '../engine/obs_correction.dart';
 import '../engine/sky_notice.dart';
 import '../engine/weather_engine.dart';
 import '../services/icon_service.dart';
+import '../services/metar_service.dart';
 import '../services/notify_service.dart';
 import '../services/open_meteo_service.dart';
 import '../services/shared_state.dart';
@@ -32,7 +34,12 @@ void callbackDispatcher() {
       final raw = sp.getString('sn_last_place');
       if (raw == null) return true;
       final p = GeoPoint2.fromJson((jsonDecode(raw) as Map).cast<String, dynamic>());
-      final s = await OpenMeteoService().fetch(p);
+      var s = await OpenMeteoService().fetch(p, save: true);
+      // Yakın istasyonun gerçek ölçümüyle anlık sıcaklık düzeltmesi (uygulamadakiyle aynı)
+      try {
+        final m = await MetarService().nearest(p).timeout(const Duration(seconds: 10));
+        s = ObsCorrection.apply(s.copyWith(metar: m), DateTime.now());
+      } catch (_) {}
       final a = WeatherEngine.analyze(s, biasCorrection: sp.getDouble('sn_bias') ?? 0);
       await IconService.updateFromBackground(a, s);
       // Hava ve Mini widget'ları uygulama açılmadan güncellenir (saf tuval; GPU programları yüklenemezse düz çizim)

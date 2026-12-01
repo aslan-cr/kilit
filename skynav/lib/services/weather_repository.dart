@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../data/models.dart';
+import '../engine/obs_correction.dart';
 import '../engine/validator.dart';
 import '../engine/weather_engine.dart';
 import '../engine/lab_calculators.dart';
@@ -50,7 +51,9 @@ class WeatherController extends ChangeNotifier {
     // 1) Adayı sessizce doğrula; onaylanırsa tek hamlede yer değiştir.
     final c = _candidate, ca = _candAnalysis;
     if (c != null && ca != null) {
-      final ok = Validator.verify(c, ca, prev: confirmed, integrityOk: _integrity());
+      // Kayıtlı (açılış) veri ani sapma kıyasına girmez: taze veri her zaman onun yerine geçer
+      final prev = confirmed?.fromCache == true ? null : confirmed;
+      final ok = Validator.verify(c, ca, prev: prev, integrityOk: _integrity());
       _candidate = null; _candAnalysis = null;
       if (ok) {
         confirmed = c; analysis = ca; lab = computeLab(c, ca);
@@ -73,6 +76,9 @@ class WeatherController extends ChangeNotifier {
     if (confirmed != null) return;
     final snap = await OpenMeteoService.loadLast();
     if (snap == null || confirmed != null) return;
+    // Yalnızca son bilinen konumun verisi (başka şehrin verisi "konumum" diye gösterilmesin)
+    final here = LocationService.lastKnown;
+    if (_place != null || here == null || !nearSamePlace(snap.place, here)) return;
     final bias = (Store.prefs.get('bias_c', defaultValue: 0.0) as num).toDouble();
     final a = WeatherEngine.analyze(snap, biasCorrection: bias);
     if (Validator.verify(snap, a, integrityOk: _integrity())) {
@@ -101,14 +107,14 @@ class WeatherController extends ChangeNotifier {
       WeatherSnapshot? snap;
       if (!offline) {
         try {
-          snap = await _om.fetch(p);
+          snap = await _om.fetch(p, save: true);
           // Dağ taraması ağır: 30 dk'da bir
           if (_mountains.isEmpty || DateTime.now().difference(_lastMountain) > const Duration(minutes: 30)) {
             try { _mountains = await _radar.scan(p); _lastMountain = DateTime.now(); } catch (_) {}
           }
           MetarObs? m;
           try { m = await _metar.nearest(p); } catch (_) {}
-          snap = snap.copyWith(mountains: _mountains, metar: m);
+          snap = ObsCorrection.apply(snap.copyWith(mountains: _mountains, metar: m), DateTime.now());
           Store.cache.put(key, jsonEncode({'t': DateTime.now().millisecondsSinceEpoch}));
           _lastFetch = DateTime.now();
         } catch (_) { offline = true; }
@@ -116,8 +122,8 @@ class WeatherController extends ChangeNotifier {
       if (snap == null) { notifyListeners(); return; } // önbellek göstergesi: confirmed zaten ekranda
       final bias = (Store.prefs.get('bias_c', defaultValue: 0.0) as num).toDouble();
       final a = WeatherEngine.analyze(snap, biasCorrection: bias);
-      if (confirmed == null) {
-        // İlk veri: önceki yok, doğrula-sonra-göster
+      if (confirmed == null || confirmed!.fromCache) {
+        // İlk taze veri (ya da ekranda kayıtlı açılış verisi var): doğrula ve hemen göster
         if (Validator.verify(snap, a, integrityOk: _integrity())) { confirmed = snap; analysis = a; lab = computeLab(snap, a); }
       } else {
         _candidate = snap; _candAnalysis = a; // sonraki nabızda 10 kontrolle onaylanır
@@ -151,3 +157,6 @@ class WeatherController extends ChangeNotifier {
     return ok * 100 / last.length;
   }
 }
+
+/// İki nokta aynı yer sayılır mı (~10 km).
+bool nearSamePlace(GeoPoint2 a, GeoPoint2 b) => (a.lat - b.lat).abs() < .1 && (a.lon - b.lon).abs() < .1;

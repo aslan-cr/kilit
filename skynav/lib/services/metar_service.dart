@@ -66,10 +66,24 @@ class MetarService {
           windDir: toD(r['wdir']), // "VRB" gibi metin değerler null olur
           visibilityM: _visibilityM(r['visib']),
           pressureHpa: toD(r['altim']), // altim zaten hPa
+          obsTime: _obsTime(r),
+          elevationM: toD(r['elev']), // istasyon yüksekliği, m
         );
       }
     }
     return best;
+  }
+
+  /// obsTime: Unix saniyesi; yoksa reportTime metni.
+  static DateTime? _obsTime(Map<String, dynamic> r) {
+    final t = toD(r['obsTime']);
+    if (t != null && t > 1e9) return DateTime.fromMillisecondsSinceEpoch((t * 1000).round(), isUtc: true).toLocal();
+    final s = r['reportTime'];
+    if (s is String) {
+      final d = DateTime.tryParse(s.contains('Z') || s.contains('+') ? s : '${s.replaceFirst(' ', 'T')}Z');
+      return d?.toLocal();
+    }
+    return null;
   }
 
   /// visib: sayı (statute mile) veya "10+", "1 1/2", "M1/4" gibi metin.

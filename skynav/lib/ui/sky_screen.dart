@@ -255,8 +255,10 @@ class _SkyScreenState extends State<SkyScreen> {
     final days = (_hours / 24).round();
     if (days < 0) return 'Geçmiş kar örtüsü için kayıt tutulmuyor; yalnızca gökyüzü ve Ay oynatılır.';
     if (days == 0) return 'Kar örtüsü şimdi: ${((s.snowDepthM ?? 0) * 100).round()} cm.';
-    if (days >= s.daily.length) return 'Kar simülasyonu 7 güne kadar (tahmini).';
-    final d = s.daily[days];
+    final n = DateTime.now(), d0 = DateTime(n.year, n.month, n.day);
+    final ahead = s.daily.where((x) => !DateTime(x.date.year, x.date.month, x.date.day).isBefore(d0)).toList();
+    if (days >= ahead.length) return 'Kar simülasyonu 7 güne kadar (tahmini).';
+    final d = ahead[days];
     return 'Kar simülasyonu (+$days gün): ~${d.snowSum.toStringAsFixed(1)} cm yeni kar, ${d.tMin.round()}…${d.tMax.round()}°';
   }
 

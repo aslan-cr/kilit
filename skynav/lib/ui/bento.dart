@@ -192,7 +192,7 @@ class _HourlyBlockState extends State<HourlyBlock> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         BlockHead('Saatlik', trailing: AnimatedSwitcher(duration: const Duration(milliseconds: 160), child: sel == null
             ? _Trail('${h.length} saat · kaydır', key: const ValueKey('n'))
-            : _Trail('${sel.time.hour.toString().padLeft(2, '0')}:00 · ${deg(sel.temp)} · ${(max(sel.precip, sel.snowfall * .7)).toStringAsFixed(1)} mm · ${Plain.wind(sel.windSpeed, digits: 0)}',
+            : _Trail('${sel.time.hour.toString().padLeft(2, '0')}:00 · ${deg(sel.temp)} · ${sel.precipProb.isFinite ? '%${sel.precipProb.round()} · ' : ''}${(max(sel.precip, sel.snowfall * .7)).toStringAsFixed(1)} mm · ${Plain.wind(sel.windSpeed, digits: 0)}',
                 key: ValueKey(_sel), color: kAccent))),
         const SizedBox(height: 12),
         LayoutBuilder(builder: (_, c) => GestureDetector(
@@ -208,7 +208,7 @@ class _HourlyBlockState extends State<HourlyBlock> {
           },
           child: Semantics(container: true,
             label: 'Saatlik sıcaklık: ${[for (var i = 0; i < h.length; i += 3) '${i == 0 && widget.fromNow ? 'şimdi' : '${h[i].time.hour} da'} ${deg(h[i].temp)}'].join(', ')}',
-            child: SizedBox(height: 150, width: double.infinity, child: CustomPaint(painter: _HourlyPainter(h, _sel, widget.fromNow))),
+            child: SizedBox(height: _HourlyPainter.hasProb(h) ? 166 : 150, width: double.infinity, child: CustomPaint(painter: _HourlyPainter(h, _sel, widget.fromNow))),
           ),
         )),
       ]),
@@ -219,6 +219,9 @@ class _HourlyBlockState extends State<HourlyBlock> {
 class _HourlyPainter extends CustomPainter {
   final List<HourPoint> h; final int? sel; final bool fromNow;
   _HourlyPainter(this.h, [this.sel, this.fromNow = true]);
+
+  /// Yağış ihtimali satırı gösterilsin mi (veri var ve en az bir saatte %20+).
+  static bool hasProb(List<HourPoint> h) => h.any((e) => e.precipProb.isFinite && e.precipProb >= 20);
 
   void _text(Canvas c, String s, TextStyle st, Offset at, {double align = .5, double? minX, double? maxX}) {
     final tp = TextPainter(text: TextSpan(text: s, style: st), textDirection: TextDirection.ltr)..layout();
@@ -231,7 +234,9 @@ class _HourlyPainter extends CustomPainter {
   @override
   void paint(Canvas c, Size sz) {
     if (h.length < 2) return;
-    final n = h.length, cw = sz.width, ch = sz.height;
+    final n = h.length, cw = sz.width;
+    final pb = hasProb(h) ? 16.0 : 0.0; // alttaki ihtimal satırı
+    final ch = sz.height - pb;
     const top = 30.0, plotH = 70.0;
     final temps = h.map((e) => e.temp).toList();
     final tmin = temps.reduce(min) - 1, tmax = temps.reduce(max) + 1;
@@ -278,6 +283,11 @@ class _HourlyPainter extends CustomPainter {
       final first = i == 0 && fromNow;
       _text(c, first ? 'Şimdi' : h[i].time.hour.toString().padLeft(2, '0'), _st(11, first ? FontWeight.w700 : FontWeight.w600, first ? kAccent : kInkSoft),
           Offset(o.dx, ch - 15), minX: 0, maxX: cw);
+      // yağış ihtimali (diğer uygulamalardaki "%40" gibi); küçükse boş
+      final pp = h[i].precipProb;
+      if (pb > 0 && pp.isFinite && pp >= 20) {
+        _text(c, '%${pp.round()}', _st(10, FontWeight.w700, const Color(0xFF3B8EE8)), Offset(o.dx, ch + 2), minX: 0, maxX: cw);
+      }
     }
     // Parmakla seçilen saat: dikey kılavuz ve vurgulu nokta
     final si = sel;
@@ -389,7 +399,10 @@ class DailyBlock extends StatelessWidget {
             SizedBox(width: g),
             WxGlyph(wxFromCode(days[i].weatherCode), size: 30),
             SizedBox(width: g),
-            SizedBox(width: 40, child: Text(_amount(days[i]), textAlign: TextAlign.center, maxLines: 1, style: _st(12, FontWeight.w700, kSnow))),
+            SizedBox(width: 40, child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (_prob(days[i]).isNotEmpty) Text(_prob(days[i]), textAlign: TextAlign.center, maxLines: 1, style: _st(11.5, FontWeight.w800, const Color(0xFF3B8EE8), h: 1.15)),
+              if (_amount(days[i]).isNotEmpty) Text(_amount(days[i]), textAlign: TextAlign.center, maxLines: 1, style: _st(11, FontWeight.w700, kSnow, h: 1.15)),
+            ])),
             SizedBox(width: g),
             SizedBox(width: 32, child: Text(deg(days[i].tMin), textAlign: TextAlign.right, style: _st(15, FontWeight.w500, kInkSoft))),
             SizedBox(width: g),
@@ -404,6 +417,8 @@ class DailyBlock extends StatelessWidget {
     });
   }
 
+  /// Günün yağış ihtimali (%20 altı gösterilmez).
+  static String _prob(DayPoint d) => d.precipProb.isFinite && d.precipProb >= 20 ? '%${d.precipProb.round()}' : '';
   static String _amount(DayPoint d) => d.snowSum >= .5 ? '${d.snowSum.round()} cm' : d.precipSum >= .5 ? '${d.precipSum.round()} mm' : '';
 }
 

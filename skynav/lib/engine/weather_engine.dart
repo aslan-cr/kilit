@@ -161,8 +161,9 @@ class WeatherEngine {
       final ambig = 50 - (s.ensembleRainProb - 50).abs();
       conf -= clampD(ambig * 0.4, 0, 20);
     }
-    if (s.daily.length > 3) {
-      conf -= clampD((s.daily.length - 3) * 2.0, 0, 20);
+    final futureDays = s.daily.where((d) => !d.date.isBefore(DateTime(s.fetchedAt.year, s.fetchedAt.month, s.fetchedAt.day))).length;
+    if (futureDays > 3) {
+      conf -= clampD((futureDays - 3) * 2.0, 0, 20);
     }
     conf -= clampD(biasCorrection.abs() * 5, 0, 15);
 
