@@ -66,8 +66,9 @@ WeatherSnapshot fake({PrecipKind k = PrecipKind.snow, bool day = true, double t 
     // Basınç son 3 saatte sabit; daha eskisi (72 sa grafiği için) yavaşça yükselen bir dalga.
     hourly: [for (var i = -48; i < 48; i++) HourPoint(time: now.add(Duration(hours: i)), temp: t + _ht[(i + 48) % 24] + 2, precip: _hp[(i + 48) % 24], snowfall: _hp[(i + 48) % 24] * .9,
         windSpeed: 5 + 2 * sin(i / 5), windDir: 300, cloud: 70, humidity: 85, dewPoint: t - 3, weatherCode: _hp[(i + 48) % 24] > 0 ? 73 : 3,
-        pressure: i >= -3 ? 1012 + i * .1 : 1012 - .3 - 4 * sin((i + 3) / 14), gust: 9 + 3 * sin(i / 5), uv: max(0, 2.2 * sin(((i + now.hour + 48) % 24 - 7) / 10 * pi)))],
-    daily: [for (var i = 0; i < 7; i++) DayPoint(date: now.add(Duration(days: i)), tMax: t + 3 + i, tMin: t - 5 + i * .5, precipSum: i.isEven ? 3 : 0, snowSum: i.isEven ? 4 : 0, windMax: 9, weatherCode: i.isEven ? 73 : 2,
+        pressure: i >= -3 ? 1012 + i * .1 : 1012 - .3 - 4 * sin((i + 3) / 14), gust: 9 + 3 * sin(i / 5), uv: max(0, 2.2 * sin(((i + now.hour + 48) % 24 - 7) / 10 * pi)),
+        precipProb: _hp[(i + 48) % 24] > 0 ? min(95.0, 45 + _hp[(i + 48) % 24] * 40) : 8)],
+    daily: [for (var i = 0; i < 7; i++) DayPoint(date: now.add(Duration(days: i)), tMax: t + 3 + i, tMin: t - 5 + i * .5, precipSum: i.isEven ? 3 : 0, snowSum: i.isEven ? 4 : 0, windMax: 9, weatherCode: i.isEven ? 73 : 2, precipProb: i.isEven ? 80 : 10,
         sunrise: DateTime(now.year, now.month, now.day, 7, 48), sunset: DateTime(now.year, now.month, now.day, 17, 19))],
     // Kar 35 dk sonra başlıyor (15 dakikalık tahmin)
     nowcast: k == PrecipKind.none ? const [] : [for (var i = 0; i < 12; i++) NowPoint(DateTime(now.year, now.month, now.day, now.hour, now.minute - now.minute % 15).add(Duration(minutes: 15 * i)),

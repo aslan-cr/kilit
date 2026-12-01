@@ -257,3 +257,29 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
 - Ayarlar > Bildirimler > Arka planda güncelleme: MainActivity 'batteryUnrestricted' (PowerManager) ve 'batterySettings'
   (ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS; izin gerektirmez — REQUEST_IGNORE_BATTERY_OPTIMIZATIONS KULLANILMADI, Play politikası).
 - Önizleme: test/shots/widget_art_preview_test.dart → /tmp/widget_art.
+
+## 3.6.0+34 — Doğruluk altyapısı (kullanıcı: "çok yanlış gösteriyor, 5 uygulamadan farklı")
+- HATA (3.5'ten): açılış verisi saatler önceki "current" değerini şimdi diye gösteriyordu ve fetchedAt yükleme anı olduğu için
+  Validator._c4 taze veriyi "ani sapma" sayıp reddedebiliyordu. Düzeltme: OpenMeteoService.rollForward kayıtlı yanıtı şimdiye
+  taşır (current saatlik seriden, iki saat arası doğrusal; gündüz/gece doğuş-batıştan), fetchedAt = gerçek kayıt zamanı,
+  maxAge 3 sa; fromCache veri ani sapma kıyasına girmez ve ilk taze veri hemen yerine geçer (WeatherController.refresh/pulse).
+  warmStart yalnızca son GPS konumunun ~10 km yakınındaki kayıtla çalışır (nearSamePlace). fetch(save:) yalnızca ana
+  ekran ve arka plan görevi için true (Kar yarışı başka şehri artık "son veri"ye yazmaz).
+- HATA (eski): past_days=3 yüzünden daily.first / hourly.take() 3 gün önceyi okuyordu: lab_calculators (bugünün en düşüğü,
+  gün batımı, "yağmur yakında", migren sıcaklık aralığı), climateTeaser, gökyüzü kar simülasyonu, motor güven puanı.
+  Artık "bugün" tarihten, sonraki saatler şimdiden itibaren bulunur. Yeni kodda daily.first/hourly.take KULLANMA.
+- Çok modelli sıcaklık: OpenMeteoService.blendWeights (best .30, ecmwf_ifs025 .30, icon .15, gfs .15, gem .10).
+  Saatlik sıcaklık, günlük en yüksek/en düşük (models isteği artık daily + past_days=1) ve anlık sıcaklık (best'in 15 dk
+  değeri + ortak tahminin o saatteki farkı) ortalamadan. Model isteği başarısızsa (_modelsSafe) tek modelle devam.
+  Bugünün aralığı şimdiki sıcaklığı kapsar. WeatherSnapshot.blendModels.
+- İstasyon düzeltmesi: lib/engine/obs_correction.dart. METAR (obsTime, elev artık ayrıştırılıyor) ≤ 90 dk, yükseklik farkı
+  ≤ 300 m (6,5 °C/km ile taşınır), sapma ≤ 7 °C ise fark anlık sıcaklığa ve sonraki saatlere (yarı ömür 3 sa, 12 sa'te 0)
+  uygulanır; 10 km'de tam, 25 km'de sıfır. Uygulamada ve arka plan görevinde. Ayrıntılar > model kartında not.
+- Yağış ihtimali: hourly 'precipitation_probability', daily 'precipitation_probability_max' (HourPoint/DayPoint.precipProb,
+  NaN = yok; saatlikte yoksa model uyuşması). Saatlik grafikte her 3 saatte %, 7 günlükte %20+ ise %, saat kartında.
+- Saatler utc_offset_seconds ile gerçek ana çevrilir (localTimeParser; başka saat dilimindeki yerler).
+- Widget durum yazısı/simgesi ham kod yerine wxFromNow (ana ekranla aynı karar).
+- Testler: test/accuracy_test.dart (MockClient ile sentetik yanıt). Canlı kontrol: test/live/live_api_test.dart
+  (--dart-define=LIVE=true; normalde atlanır). Deneme Atölyesi deposunda .github/workflows/skynav-live.yml:
+  .github/skynav-live-trigger'a kilit dal adını yazıp it → sonuç skynav_live/sonuc.txt (Yr ile karşılaştırma dahil).
+  1 Ara 2026 sonucu: 5 şehirde doğrulama geçti; yarının en yüksek/en düşüğü Yr'den ≤ 1 °C farklı.
