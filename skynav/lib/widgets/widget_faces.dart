@@ -86,7 +86,9 @@ String _hm(DateTime t) { final l = t.toLocal(); return '${l.hour.toString().padL
 /// Saatlik widget (4×2): yer, şimdiki sıcaklık, önümüzdeki 8 saat (simge, sıcaklık, yağış çubuğu).
 class HourlyWidgetFace extends StatelessWidget {
   final WeatherSnapshot s; final String place; final DateTime now;
-  const HourlyWidgetFace({super.key, required this.s, required this.place, required this.now});
+  /// Varsa durum simgesi uygulamadaki kararla aynı olur.
+  final Analysis? a;
+  const HourlyWidgetFace({super.key, required this.s, required this.place, required this.now, this.a});
   @override
   Widget build(BuildContext context) {
     final hs = s.hourly.where((h) => h.time.isAfter(now.subtract(const Duration(minutes: 59)))).take(8).toList();
@@ -104,7 +106,7 @@ class HourlyWidgetFace extends StatelessWidget {
           Expanded(child: Text(place, maxLines: 1, overflow: TextOverflow.ellipsis, style: _t(12.5, FontWeight.w700, kInk))),
           Text(deg(s.temp), style: _t(18, FontWeight.w800, kInk)),
           const SizedBox(width: 4),
-          WxGlyph(wxFromCode(s.weatherCode), day: s.isDay, size: 22),
+          WxGlyph(a == null ? wxFromCode(s.weatherCode) : wxFromNow(s, a!), day: s.isDay, size: 22),
         ]),
         if (line.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(line, maxLines: 1, overflow: TextOverflow.ellipsis,
             style: _t(11.5, FontWeight.w600, n.any ? kSnow : kInkSoft))),
@@ -196,7 +198,7 @@ class MiniWidgetFace extends StatelessWidget {
         Positioned(left: 10, top: 26, child: Text(deg(s.temp), style: const TextStyle(fontFamily: 'InterDisplay', fontSize: 48, fontWeight: FontWeight.w300, height: 1, letterSpacing: -2, color: Colors.white,
             shadows: [Shadow(color: Color(0x330D1F38), offset: Offset(0, 3), blurRadius: 12)]))),
         Positioned(left: 12, right: 12, bottom: 10, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(wxLabel(wxFromCode(s.weatherCode), day: s.isDay), maxLines: 1, overflow: TextOverflow.ellipsis, style: w(12.5, FontWeight.w800)),
+          Text(wxLabel(wxFromNow(s, a), day: s.isDay), maxLines: 1, overflow: TextOverflow.ellipsis, style: w(12.5, FontWeight.w800)),
           if (note.isNotEmpty) Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: w(11, FontWeight.w600, al: .9)),
         ])),
       ])),

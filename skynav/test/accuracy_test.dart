@@ -174,6 +174,12 @@ void main() {
       expect(s.daily.firstWhere((d) => d.date == DateTime(2026, 12, 1)).tMax, greaterThanOrEqualTo(13));
     });
 
+    test('uzaklaştıkça düzeltme azalır (10 km tam, 25 km sıfır)', () async {
+      final b = await base();
+      expect(ObsCorrection.apply(b.copyWith(metar: obs(km: 17.5)), now).temp, closeTo(11.5, 1e-9)); // yarısı
+      expect(ObsCorrection.apply(b.copyWith(metar: obs(km: 24.9)), now).temp, closeTo(10, .05));
+    });
+
     test('yükseklik farkı hesaba katılır', () async {
       // istasyon 200 m aşağıda: 13° → burada 13 − 1,3 = 11,7°
       final s = ObsCorrection.apply((await base()).copyWith(metar: obs(elev: 350)), now);

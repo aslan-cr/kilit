@@ -32,7 +32,7 @@ void log(String s) {
 
 String f1(double? v) => v == null || !v.isFinite ? '-' : v.toStringAsFixed(1);
 
-/// Bağımsız karşılaştırma: MET Norway (Yr uygulamasının kaynağı) şimdiki sıcaklık ve bugünün en yüksek/en düşüğü.
+/// Bağımsız karşılaştırma: MET Norway (Yr uygulamasının kaynağı) şimdiki sıcaklık ve YARININ en yüksek/en düşüğü.
 Future<(double?, double?, double?)> metno(GeoPoint2 p) async {
   try {
     final r = await http.get(Uri.https('api.met.no', '/weatherapi/locationforecast/2.0/compact', {'lat': p.lat.toStringAsFixed(4), 'lon': p.lon.toStringAsFixed(4)}),
@@ -47,8 +47,8 @@ Future<(double?, double?, double?)> metno(GeoPoint2 p) async {
       final v = (((e['data'] as Map)['instant'] as Map)['details'] as Map)['air_temperature'] as num?;
       if (v == null) continue;
       if (cur == null && !t.isBefore(now.subtract(const Duration(minutes: 30)))) cur = v.toDouble();
-      final l = t.add(const Duration(hours: 3)), n = now.add(const Duration(hours: 3)); // Türkiye UTC+3
-      if (l.year == n.year && l.month == n.month && l.day == n.day && !t.isBefore(now)) today.add(v.toDouble());
+      final l = t.add(const Duration(hours: 3)), n = now.add(const Duration(hours: 27)); // Türkiye UTC+3, yarın
+      if (l.year == n.year && l.month == n.month && l.day == n.day) today.add(v.toDouble());
     }
     return (cur, today.isEmpty ? null : today.reduce((a, b) => a > b ? a : b), today.isEmpty ? null : today.reduce((a, b) => a < b ? a : b));
   } catch (_) {
@@ -79,7 +79,8 @@ void main() {
       log('simdi: ${f1(s.temp)} (modeller ${f1(before)}) | hissedilen ${f1(s.feelsLike)} | kod ${s.weatherCode} | gunduz ${s.isDay} | tur ${a.kind.name}');
       log('METAR: ${m == null ? 'yok' : '${m.icao} ${f1(m.tempC)}° ${f1(m.distanceKm)} km, yukseklik ${f1(m.elevationM)} m, zaman ${m.obsTime}'} | izgara ${f1(s.gridElevation)} m | duzeltme ${f1(s.obsCorrection)}');
       log('bugun: ${today.isEmpty ? '-' : '${f1(today.first.tMax)} / ${f1(today.first.tMin)} · yagis ihtimali %${f1(today.first.precipProb)}'}');
-      log('Yr (MET Norway): simdi ${f1(yr)} | bugunun kalani en yuksek ${f1(yrMax)} en dusuk ${f1(yrMin)}');
+      final tm = s.daily.where((d) => d.date.isAfter(DateTime(n.year, n.month, n.day))).toList();
+      log('Yr (MET Norway): simdi ${f1(yr)} | yarin ${f1(yrMax)} / ${f1(yrMin)}  <->  SkyNav yarin ${tm.isEmpty ? '-' : '${f1(tm.first.tMax)} / ${f1(tm.first.tMin)}'}');
       log('sonraki saatler: ${[for (final h in next) '${h.time.hour.toString().padLeft(2, '0')}h ${f1(h.temp)}° %${f1(h.precipProb)}'].join(' | ')}');
       log('7 gun: ${[for (final d in s.daily.where((d) => !d.date.isBefore(DateTime(n.year, n.month, n.day))).take(7)) '${d.date.day}: ${f1(d.tMax)}/${f1(d.tMin)} %${f1(d.precipProb)}'].join(' | ')}');
       final ok = Validator.verify(s, a);

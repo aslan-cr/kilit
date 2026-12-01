@@ -87,7 +87,7 @@ class WidgetArt {
       _text(c, place, _w(12, FontWeight.w700, h: 1.15, shadows: sh), const Offset(12, 10), maxW: 136);
       _text(c, deg(s.temp), const TextStyle(fontFamily: 'InterDisplay', fontSize: 48, fontWeight: FontWeight.w300, height: 1, letterSpacing: -2, color: Colors.white,
           shadows: [Shadow(color: Color(0x330D1F38), offset: Offset(0, 3), blurRadius: 12)]), const Offset(10, 26));
-      final label = wxLabel(wxFromCode(s.weatherCode), day: s.isDay);
+      final label = wxLabel(wxFromNow(s, a), day: s.isDay); // uygulamadaki durumla aynı karar
       if (note.isEmpty) {
         _text(c, label, _w(12.5, FontWeight.w800, h: 1.15, shadows: sh), const Offset(12, 160 - 10 - 14.4), maxW: 136);
       } else {

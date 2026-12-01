@@ -45,7 +45,7 @@ class WidgetService {
         await HomeWidget.updateWidget(qualifiedAndroidName: cls);
       } catch (_) {}
     }
-    await one(_hourly, 'hourly_img', HourlyWidgetFace(s: s, place: place, now: now), const Size(320, 160));
+    await one(_hourly, 'hourly_img', HourlyWidgetFace(s: s, place: place, now: now, a: a), const Size(320, 160));
     await one(_moon, 'moon_img', MoonWidgetFace(lat: s.place.lat, lon: s.place.lon, now: now), const Size(160, 160));
     await one(_air, 'air_img', AirWidgetFace(s: s, place: place), const Size(160, 160));
     // Kayak: yalnızca widget eklenmişse ağdan alınır (30 dk saklanır); en yakın merkez

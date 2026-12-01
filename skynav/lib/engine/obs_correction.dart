@@ -7,9 +7,11 @@ import 'formulas.dart';
 /// Modeller "şimdi"yi de tahmin eder; yakındaki gerçek ölçüm daha güvenilirdir. Ölçüm, istasyonla tahmin
 /// noktası arasındaki yükseklik farkı için standart düşüş oranıyla (6,5 °C/km) taşınır; aradaki fark
 /// anlık sıcaklığa uygulanır ve sonraki saatlere giderek azalarak (yarı ömür ~3 sa, 12 saatte biter) yayılır.
-/// Koşullar sağlanmazsa (uzak, eski, yükseklik farkı büyük, şüpheli sapma) veri olduğu gibi bırakılır.
+/// İstasyon 10 km içindeyse tam, 10–25 km arasında uzaklıkla azalarak uygulanır (uzak istasyonun
+/// yerel koşulları farklı olabilir). Koşullar sağlanmazsa (uzak, eski, yükseklik farkı büyük, şüpheli sapma)
+/// veri olduğu gibi bırakılır.
 class ObsCorrection {
-  static const maxKm = 30.0, maxAge = Duration(minutes: 90), maxElevDiff = 300.0, maxDelta = 7.0;
+  static const fullKm = 10.0, maxKm = 25.0, maxAge = Duration(minutes: 90), maxElevDiff = 300.0, maxDelta = 7.0;
 
   static WeatherSnapshot apply(WeatherSnapshot s, DateTime now) {
     final m = s.metar;
@@ -19,9 +21,11 @@ class ObsCorrection {
     final here = s.gridElevation ?? s.place.elevation;
     if (here == null || m.elevationM == null || (m.elevationM! - here).abs() > maxElevDiff) return s;
     final obsHere = m.tempC! + (m.elevationM! - here) * .0065;
-    final d = obsHere - s.temp;
-    if (!d.isFinite || d.abs() > maxDelta) return s;
-    if (d.abs() < .3) return s.copyWith(obsCorrection: 0, obsStation: m.icao);
+    final raw = obsHere - s.temp;
+    if (!raw.isFinite || raw.abs() > maxDelta) return s;
+    final d = raw * ((maxKm - m.distanceKm) / (maxKm - fullKm)).clamp(0.0, 1.0);
+    // fark küçük: "uyumlu" yalnızca ölçüm gerçekten yakın değerdeyse söylenir (uzak istasyonda iddia yok)
+    if (d.abs() < .3) return raw.abs() < .5 ? s.copyWith(obsCorrection: 0, obsStation: m.icao) : s;
     // ölçüm anından ileriye doğru azalan düzeltme
     double w(DateTime t) {
       final hrs = t.difference(m.obsTime!).inMinutes / 60;
