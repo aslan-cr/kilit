@@ -169,7 +169,9 @@ class HourlyBlock extends StatefulWidget {
   final bool fromNow;
   /// Bir saate dokununca (kaydırma değil): saatlik detay.
   final void Function(HourPoint h)? onHour;
-  const HourlyBlock({super.key, required this.hours, this.fromNow = true, this.onHour});
+  /// Google Weather verisi katıldıysa atıf satırı gösterilir.
+  final bool google;
+  const HourlyBlock({super.key, required this.hours, this.fromNow = true, this.onHour, this.google = false});
   @override
   State<HourlyBlock> createState() => _HourlyBlockState();
 }
@@ -211,6 +213,7 @@ class _HourlyBlockState extends State<HourlyBlock> {
             child: SizedBox(height: _HourlyPainter.hasProb(h) ? 166 : 150, width: double.infinity, child: CustomPaint(painter: _HourlyPainter(h, _sel, widget.fromNow))),
           ),
         )),
+        if (widget.google) const GoogleAttribution(),
       ]),
     );
   }
@@ -375,7 +378,9 @@ class DailyBlock extends StatelessWidget {
   final List<DayPoint> days;
   /// Bir güne dokununca (gün detay sayfası).
   final void Function(int index)? onDay;
-  const DailyBlock({super.key, required this.days, this.onDay});
+  /// Google Weather verisi katıldıysa atıf satırı gösterilir.
+  final bool google;
+  const DailyBlock({super.key, required this.days, this.onDay, this.google = false});
 
   static Color tempColor(double t) => t <= -8 ? const Color(0xFF3B7DDD) : t <= 0 ? kSnow : t <= 4 ? const Color(0xFF52C4B0)
       : t <= 18 ? const Color(0xFFF2C94C) : t <= 27 ? kSun : kHeat;
@@ -412,6 +417,7 @@ class DailyBlock extends StatelessWidget {
             if (onDay != null) const Icon(Icons.chevron_right_rounded, size: 18, color: kInkFaint),
           ]))),
         ],
+        if (google) const GoogleAttribution(),
       ]),
     );
     });
@@ -420,6 +426,16 @@ class DailyBlock extends StatelessWidget {
   /// Günün yağış ihtimali (%20 altı gösterilmez).
   static String _prob(DayPoint d) => d.precipProb.isFinite && d.precipProb >= 20 ? '%${d.precipProb.round()}' : '';
   static String _amount(DayPoint d) => d.snowSum >= .5 ? '${d.snowSum.round()} cm' : d.precipSum >= .5 ? '${d.precipSum.round()} mm' : '';
+}
+
+/// Google Weather API zorunlu atfı (Google'ın istediği metin, olduğu gibi).
+class GoogleAttribution extends StatelessWidget {
+  const GoogleAttribution({super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text('Source: Includes weather data from Google', maxLines: 2, style: _st(10.5, FontWeight.w600, kInkFaint, h: 1.2)),
+      );
 }
 
 class _Range extends StatelessWidget {

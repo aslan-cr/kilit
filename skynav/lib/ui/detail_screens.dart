@@ -61,7 +61,7 @@ class DayDetailScreen extends StatelessWidget {
       appBar: AppBar(title: Text(title)),
       body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 40), children: [
         _DayHeader(day: day, hours: hours),
-        if (hours.length > 2) ...[gap, HourlyBlock(hours: hours, fromNow: false, onHour: (h) => showHourSheet(context, h))],
+        if (hours.length > 2) ...[gap, HourlyBlock(hours: hours, fromNow: false, google: s.googleUsed, onHour: (h) => showHourSheet(context, h))],
         gap,
         BentoRow(height: rowH, left: _PrecipDay(day: day, hours: hours), right: _WindDay(day: day, hours: hours)),
         gap,

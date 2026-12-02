@@ -7,9 +7,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:skynav/data/models.dart';
+import 'package:skynav/engine/google_blend.dart';
 import 'package:skynav/engine/obs_correction.dart';
 import 'package:skynav/engine/validator.dart';
 import 'package:skynav/engine/weather_engine.dart';
+import 'package:skynav/services/google_weather.dart';
 import 'package:skynav/services/metar_service.dart';
 import 'package:skynav/services/open_meteo_service.dart';
 
@@ -83,6 +85,26 @@ void main() {
       log('Yr (MET Norway): simdi ${f1(yr)} | yarin ${f1(yrMax)} / ${f1(yrMin)}  <->  SkyNav yarin ${tm.isEmpty ? '-' : '${f1(tm.first.tMax)} / ${f1(tm.first.tMin)}'}');
       log('sonraki saatler: ${[for (final h in next) '${h.time.hour.toString().padLeft(2, '0')}h ${f1(h.temp)}° %${f1(h.precipProb)}'].join(' | ')}');
       log('7 gun: ${[for (final d in s.daily.where((d) => !d.date.isBefore(DateTime(n.year, n.month, n.day))).take(7)) '${d.date.day}: ${f1(d.tMax)}/${f1(d.tMin)} %${f1(d.precipProb)}'].join(' | ')}');
+      // Google Weather (anahtar CI gizli değişkeninden; yoksa atlanır)
+      final gw = GoogleWeather.I;
+      if (gw.available) {
+        final g = await gw.fetch(p);
+        if (g == null || g.isEmpty) {
+          log('Google: YANIT YOK (anahtar/kota/yetki?)');
+        } else {
+          final key = '${n.year}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+          final gd = g.days[key];
+          final u = now.toUtc();
+          final gh = g.hours[DateTime.utc(u.year, u.month, u.day, u.hour)];
+          log('Google: ${g.hours.length} saat, ${g.days.length} gun | bu saat ${f1(gh?.temp)}° %${f1(gh?.pp)} | bugun ${f1(gd?.max)} / ${f1(gd?.min)} %${f1(gd?.pp)}');
+          final b = GoogleBlend.apply(s, g, now);
+          final bt = b.daily.where((d) => d.date.year == n.year && d.date.month == n.month && d.date.day == n.day).toList();
+          log('Google ile harman: bugun ${bt.isEmpty ? '-' : '${f1(bt.first.tMax)} / ${f1(bt.first.tMin)} %${f1(bt.first.precipProb)}'} | googleUsed ${b.googleUsed}');
+          expect(b.googleUsed, isTrue);
+        }
+      } else {
+        log('Google: anahtar tanimli degil (atlandi)');
+      }
       final ok = Validator.verify(s, a);
       log('dogrulama: ${ok ? 'GECTI' : 'KALDI'}');
       log('');

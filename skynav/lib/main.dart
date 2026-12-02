@@ -131,7 +131,7 @@ class _SkyNavAppState extends State<SkyNavApp> with WidgetsBindingObserver {
       final w = WeatherController.I;
       IconService.maybeUpdate(w.analysis, w.confirmed);
       // Açılıştaki kayıtlı veriyle değil, taze veriyle widget çiz (widget 5 dk'da bir yenilenir)
-      if (w.confirmed != null && w.analysis != null && !w.confirmed!.fromCache) WidgetService.updateWeather(w.confirmed!, w.analysis!);
+      if (w.confirmed != null && w.analysis != null && !w.confirmed!.fromCache) WidgetService.updateWeather(w.confirmed!.widgetBase ?? w.confirmed!, w.analysis!);
     });
     Background.start().catchError((_) {});
     if (WidgetService.speedEnabled) WidgetService.startSpeedTracking();

@@ -283,3 +283,23 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   (--dart-define=LIVE=true; normalde atlanır). Deneme Atölyesi deposunda .github/workflows/skynav-live.yml:
   .github/skynav-live-trigger'a kilit dal adını yazıp it → sonuç skynav_live/sonuc.txt (Yr ile karşılaştırma dahil).
   1 Ara 2026 sonucu: 5 şehirde doğrulama geçti; yarının en yüksek/en düşüğü Yr'den ≤ 1 °C farklı.
+
+## 3.7.0+35 — Google Weather API (6. kaynak; kullanıcı: "Google'ın resmi hava durumundan da yararlansın")
+- lib/services/google_weather.dart: Google Maps Platform Weather API (weather.googleapis.com/v1/forecast/hours:lookup
+  hours=24 + forecast/days:lookup days=7 → istek başı 2 çağrı). Anahtar YALNIZCA derlemede: --dart-define=GOOGLE_WEATHER_KEY
+  (kilit build.yml SkyNav adımı ve Deneme skynav-aab.yml / skynav-live.yml, GitHub Secret GOOGLE_WEATHER_KEY). Depoya YAZMA.
+  Anahtar yoksa available=false, istek atılmaz, ayar görünmez. Google arama sonucunu kazımak YASAK (ToS) — resmi API bu.
+- Kota koruması: aynı yer için 60 dk önbellek (Store.cache 'gwx_lat2_lon2'), cihaz başı günde en fazla 12 istek (24 çağrı),
+  koordinat 2 ondalık (~1 km). 429/403/zaman aşımında sessizce null → 5 modelle devam. Google Cloud'da günlük kota sınırı
+  (ör. 300 istek/gün) ayarlanmalı ki ücretsiz kota (Essentials, ayda 10.000) aşılmasın.
+- lib/engine/google_blend.dart: saatlik sıcaklık (şimdiden itibaren) ve günlük en yüksek/en düşük ağırlıklı ortalama
+  (Google .30, 5 modelin toplamı 1 → ≈ %23), yağış ihtimali iki kaynağın ortalaması. Anlık sıcaklığa DOKUNMAZ.
+  Sıra (WeatherController.refresh): pre → GoogleBlend → ObsCorrection; widgetBase = Google'sız hâl (widget'lar bunu çizer,
+  arka plan görevi Google çağırmaz → widget tutarlı kalır).
+- Atıf ZORUNLU: Google'ın metni olduğu gibi "Source: Includes weather data from Google" (bento.dart GoogleAttribution):
+  saatlik ve günlük blokların altında, model kartında, Kaynaklar'da. googleUsed bayrağı.
+- Ayarlar > Güncelleme & widget > "Google hava verisi" (yalnızca anahtar varsa; 'google_wx_off').
+- Gizlilik metni (policy_text.dart, docs/skynav_gizlilik.md): Google Weather eklendi. Play "Veri güvenliği" formunda konum
+  zaten üçüncü taraflarla (hava servisleri) paylaşılıyor olarak işaretli olmalı.
+- Testler: test/google_weather_test.dart (Google biçiminde örnek yanıt; bozuk biçim, anahtar yok, 429). Canlı test anahtar
+  varsa Google'ı da dener.

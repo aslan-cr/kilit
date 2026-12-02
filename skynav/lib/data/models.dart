@@ -37,9 +37,9 @@ class HourPoint {
       this.pressure = double.nan, this.uv = double.nan, this.gust = double.nan, this.surface = double.nan, this.soil6 = double.nan,
       this.precipProb = double.nan});
 
-  HourPoint withTemp(double t, {double? dew}) => HourPoint(time: time, temp: t, precip: precip, snowfall: snowfall, windSpeed: windSpeed,
+  HourPoint withTemp(double t, {double? dew, double? prob}) => HourPoint(time: time, temp: t, precip: precip, snowfall: snowfall, windSpeed: windSpeed,
       windDir: windDir, cloud: cloud, humidity: humidity, dewPoint: dew ?? dewPoint, weatherCode: weatherCode, pressure: pressure, uv: uv,
-      gust: gust, surface: surface, soil6: soil6, precipProb: precipProb);
+      gust: gust, surface: surface, soil6: soil6, precipProb: prob ?? precipProb);
 }
 
 class DayPoint {
@@ -53,8 +53,8 @@ class DayPoint {
       required this.precipSum, required this.snowSum, required this.windMax,
       required this.weatherCode, this.sunrise, this.sunset, this.precipProb = double.nan});
 
-  DayPoint withTemps(double max, double min) => DayPoint(date: date, tMax: max, tMin: min, precipSum: precipSum, snowSum: snowSum,
-      windMax: windMax, weatherCode: weatherCode, sunrise: sunrise, sunset: sunset, precipProb: precipProb);
+  DayPoint withTemps(double max, double min, {double? prob}) => DayPoint(date: date, tMax: max, tMin: min, precipSum: precipSum, snowSum: snowSum,
+      windMax: windMax, weatherCode: weatherCode, sunrise: sunrise, sunset: sunset, precipProb: prob ?? precipProb);
 }
 
 class MetarObs {
@@ -131,6 +131,10 @@ class WeatherSnapshot {
   /// Yakın istasyon ölçümüyle yapılan anlık sıcaklık düzeltmesi (°C) ve istasyon; yoksa null.
   final double? obsCorrection;
   final String? obsStation;
+  /// Google Weather tahmini ortalamaya katıldı mı (atıf gösterilir).
+  final bool googleUsed;
+  /// Google katılmadan önceki hâli (widget'lar bunu çizer; arka plan görevi Google'ı çağırmaz, tutarlı kalsın).
+  final WeatherSnapshot? widgetBase;
 
   const WeatherSnapshot({
     required this.place, required this.fetchedAt, this.fromCache = false,
@@ -148,11 +152,12 @@ class WeatherSnapshot {
     this.aqPm10 = 0, this.aqPm25 = 0, this.aqDust = 0,
     this.metar, this.mountains = const [],
     this.gridElevation, this.blendModels = 0, this.obsCorrection, this.obsStation,
+    this.googleUsed = false, this.widgetBase,
   });
 
   WeatherSnapshot copyWith({bool? fromCache, List<Mountain>? mountains, MetarObs? metar,
           double? temp, double? feelsLike, double? dewPoint, double? wetBulb, List<HourPoint>? hourly, List<DayPoint>? daily,
-          double? obsCorrection, String? obsStation}) =>
+          double? obsCorrection, String? obsStation, Map<String, double>? modelTemp24h, bool? googleUsed, WeatherSnapshot? widgetBase}) =>
       WeatherSnapshot(
         place: place, fetchedAt: fetchedAt, fromCache: fromCache ?? this.fromCache,
         temp: temp ?? this.temp, feelsLike: feelsLike ?? this.feelsLike, humidity: humidity, dewPoint: dewPoint ?? this.dewPoint,
@@ -163,11 +168,12 @@ class WeatherSnapshot {
         soil0: soil0, soil6: soil6, soil18: soil18, soil54: soil54, soil0Past3dAvg: soil0Past3dAvg,
         pressureLevels: pressureLevels, hourly: hourly ?? this.hourly, daily: daily ?? this.daily, nowcast: nowcast,
         ensembleMembers: ensembleMembers, ensembleSnowProb: ensembleSnowProb,
-        ensembleRainProb: ensembleRainProb, modelTemp24h: modelTemp24h,
+        ensembleRainProb: ensembleRainProb, modelTemp24h: modelTemp24h ?? this.modelTemp24h,
         modelPrecip24h: modelPrecip24h, aqPm10: aqPm10, aqPm25: aqPm25, aqDust: aqDust,
         metar: metar ?? this.metar, mountains: mountains ?? this.mountains,
         gridElevation: gridElevation, blendModels: blendModels,
         obsCorrection: obsCorrection ?? this.obsCorrection, obsStation: obsStation ?? this.obsStation,
+        googleUsed: googleUsed ?? this.googleUsed, widgetBase: widgetBase ?? this.widgetBase,
       );
 }
 

@@ -3,7 +3,7 @@
 **Uygulama:** SkyNav: Kar, Hava ve Gökyüzü (Google Play) · **İletişim:** skynav.destek@gmail.com
 
 - SkyNav reklam göstermez, verini satmaz.
-- Konum: hava durumunu, rakımını ve çevre dağlarını hesaplamak için cihazında kullanılır. Hava verisi alınırken yaklaşık koordinatın Open-Meteo, NOAA ve RainViewer gibi ücretsiz servislere gider; kim olduğun gönderilmez.
+- Konum: hava durumunu, rakımını ve çevre dağlarını hesaplamak için cihazında kullanılır. Hava verisi alınırken yaklaşık koordinatın Open-Meteo, NOAA, RainViewer ve Google Weather (Google Maps Platform; ~1 km'ye yuvarlanmış) gibi hava servislerine gider; kim olduğun gönderilmez.
 - Hesap: Google ile girersen e-posta adresin ve Pro hakların Firebase'de (Firestore) senin hesabına bağlı saklanır. Girişsiz de kullanabilirsin.
 - Bulut yedeği: Google ile girdiysen kayıtlı yerlerin, rozetlerin, zaman kapsüllerin, gözlem kayıtların ve uygulama ayarların da Firestore'da yalnızca senin erişebildiğin hesap kaydına yedeklenir; uygulamayı silip yeniden kursan ya da telefon değiştirsen aynı Google hesabıyla girince geri gelir. Ayarlar > Bulut yedeği'nden kapatabilir ya da buluttaki yedeği silebilirsin.
 - Cihaz kimliği: davet/ödül suistimalini önlemek için cihazdan türetilmiş tek yönlü bir özet (hash) saklanır; ham kimlik gönderilmez.

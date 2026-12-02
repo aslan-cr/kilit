@@ -60,10 +60,13 @@ jobs:
           channel: stable
           flutter-version: 3.35.7
       - name: SkyNav (Flutter) APK derle
+        env:
+          # Google Weather API anahtarı (isteğe bağlı; yoksa SkyNav Google'sız çalışır). Depoya yazılmaz.
+          GOOGLE_WEATHER_KEY: ${{ secrets.GOOGLE_WEATHER_KEY }}
         run: |
           cd skynav
           flutter pub get
-          flutter build apk --release --target-platform android-arm,android-arm64
+          flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=GOOGLE_WEATHER_KEY="$GOOGLE_WEATHER_KEY"
       - name: APK dosyalarini topla
         run: |
           mkdir out

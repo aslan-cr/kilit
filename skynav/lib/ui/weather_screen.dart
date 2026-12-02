@@ -83,8 +83,8 @@ class WeatherScreen extends StatelessWidget {
         gap,
         SpeakerCard(text: summary, onPlay: () { Sfx.tap(); Voice.speak(summary); }),
         if (NowcastBlock.worth(s.nowcast, now)) ...[gap, NowcastBlock(pts: s.nowcast, now: now)],
-        if (hours.isNotEmpty) ...[gap, HourlyBlock(hours: hours, onHour: (h) => showHourSheet(context, h))],
-        if (days.isNotEmpty) ...[gap, DailyBlock(days: days, onDay: (i) => DayDetailScreen.open(context, s, days[i], i))],
+        if (hours.isNotEmpty) ...[gap, HourlyBlock(hours: hours, google: s.googleUsed, onHour: (h) => showHourSheet(context, h))],
+        if (days.isNotEmpty) ...[gap, DailyBlock(days: days, google: s.googleUsed, onDay: (i) => DayDetailScreen.open(context, s, days[i], i))],
 
         // ── Keşfet: her konu kendi sayfasında (ana ekran alt alta uzamasın) ──
         const SectionLabel('Keşfet'),
@@ -508,7 +508,8 @@ class _Models extends StatelessWidget {
           Pill('Güven %${a.confidence.round()}', color: kGood),
         ]),
         const SizedBox(height: 10),
-        if (s.blendModels >= 2) Text('Sıcaklık ${s.blendModels} hava modelinin ağırlıklı ortalamasıdır.', style: T.small),
+        if (s.blendModels >= 2) Text('Sıcaklık ${s.blendModels} hava modelinin${s.googleUsed ? ' ve Google tahmininin' : ''} ağırlıklı ortalamasıdır.', style: T.small),
+        if (s.googleUsed) Text('Source: Includes weather data from Google', style: T.small),
         if (s.obsCorrection != null && s.obsStation != null)
           Text(s.obsCorrection!.abs() < .3
               ? 'Anlık sıcaklık ${s.obsStation} istasyonunun ölçümüyle uyumlu.'
@@ -525,7 +526,7 @@ class _Models extends StatelessWidget {
 
 /// Hava modelinin hangi ülkenin merkezinden geldiği (anlaşılır dil).
 String _modelHome(String k) => switch (_modelShort(k)) {
-      'ECMWF' => 'AVRUPA', 'GFS' => 'ABD', 'ICON' => 'ALMANYA', 'GEM' => 'KANADA', final x => x,
+      'ECMWF' => 'AVRUPA', 'GFS' => 'ABD', 'ICON' => 'ALMANYA', 'GEM' => 'KANADA', 'GOOGLE' => 'GOOGLE', final x => x,
     };
 
 /// "ecmwf_ifs025" → "ECMWF".

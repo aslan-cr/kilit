@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../data/policy_text.dart';
 import '../pro/pro_service.dart';
+import '../services/google_weather.dart';
 import '../services/account_service.dart';
 import '../services/auth_service.dart';
 import '../services/cloud_backup.dart';
@@ -297,6 +298,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
         const SectionLabel('Güncelleme & widget'),
         _group([
+          if (GoogleWeather.I.available)
+            _tile(Icons.travel_explore_rounded, kAccent, 'Google hava verisi', sub: 'Google tahmini de ortalamaya katılır (6. kaynak)',
+                trailing: Switch(value: GoogleWeather.userOn, onChanged: (v) async { await GoogleWeather.setUserOn(v); setState(() {}); WeatherController.I.refresh(force: true); })),
           _tile(Icons.bolt_rounded, kWarn, 'Turbo mod (1 dk)', sub: 'Kapalıyken pil dostu: 15 dakikada bir · Pro',
               trailing: Switch(value: WeatherController.I.turbo, onChanged: (v) { if (ProService.I.state.isPro) { setState(() => WeatherController.I.turbo = v); } else { Navigator.push(context, MaterialPageRoute(builder: (_) => const Paywall())); } })),
           _tile(Icons.auto_awesome_rounded, kAccent, 'Dinamik ikon', sub: 'Uygulama ikonu havaya göre değişir · uygulamadan çıkınca uygulanır',
@@ -386,7 +390,7 @@ Hava kalitesi: Copernicus Atmosfer İzleme Servisi (CAMS) tahmini, Open-Meteo Ai
 
 İklim normalleri ve rekorlar: Copernicus ERA5 yeniden analizi (ECMWF), Open-Meteo Historical Weather API üzerinden (CC BY 4.0), son 30 yıl. Bu kış kar: Open-Meteo Historical Forecast API.
 
-Hava verisi: Open-Meteo (CC BY 4.0). Sıcaklık tahmini ECMWF IFS, DWD ICON, NOAA GFS ve CMC GEM modelleriyle Open-Meteo'nun bölgeye en uygun model seçiminin ağırlıklı ortalamasıdır; yağış ihtimali Open-Meteo topluluk (ensemble) tahmininden. Anlık sıcaklık, yakındaki havalimanı ölçümüyle (NOAA Aviation Weather Center, METAR) yükseklik farkı hesaba katılarak düzeltilir. Havalimanı ölçümleri NOAA Aviation Weather Center, uzay havası NOAA SWPC. Uçaklar: OpenSky Network. Uydular: CelesTrak. Yol tarifi: OSRM. Yer arama: Photon (komoot), Overpass API (OpenStreetMap).
+Hava verisi: Open-Meteo (CC BY 4.0). Sıcaklık tahmini ECMWF IFS, DWD ICON, NOAA GFS ve CMC GEM modelleriyle Open-Meteo'nun bölgeye en uygun model seçiminin ağırlıklı ortalamasıdır; yağış ihtimali Open-Meteo topluluk (ensemble) tahmininden. Google Weather API (Google Maps Platform; anahtar tanımlıysa): Source: Includes weather data from Google. Anlık sıcaklık, yakındaki havalimanı ölçümüyle (NOAA Aviation Weather Center, METAR) yükseklik farkı hesaba katılarak düzeltilir. Havalimanı ölçümleri NOAA Aviation Weather Center, uzay havası NOAA SWPC. Uçaklar: OpenSky Network. Uydular: CelesTrak. Yol tarifi: OSRM. Yer arama: Photon (komoot), Overpass API (OpenStreetMap).
 
 Uçak tipi ve tescil bilgisi: OpenSky Network uçak veritabanı ve hexdb.io (dokunulan uçak için sorgulanır).
 Bahçe & tarla: sulama hesabı FAO-56 Hargreaves yöntemiyle (Allen ve ark., 1998, FAO Sulama ve Drenaj Yayını 56); toprak sıcaklıkları Open-Meteo tahmininden. Çimlenme sıcaklıkları genel kabul gören yaklaşık değerlerdir.
