@@ -369,3 +369,18 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
 - Testler: test/place_catalog_test.dart, test/place_assets_test.dart (gerçek veri), test/place_sheet_test.dart,
   test/shots/places_preview_test.dart (yalnız SHOTS_DIR ile; rehber ve arama ekran görüntüleri).
   Bilinen: test/shots/shots_test.dart bu kapsayıcıda in_app_purchase kanalı olmadığı için hata verir (3.8.0'da da aynı).
+
+## 3.9.1+38 — Yer geçişi düzeltmesi ("Yerler arasında geçiş yapmıyor")
+- Asıl neden: AppShell sekmeyi `const WeatherScreen()` olarak kurar; ListenableBuilder yeniden çizse de sabit (const) alt
+  widget yeniden kurulmaz. Yeni yerin verisi gelince ana ekran GÜNCELLENMİYORDU (yalnızca sekme değişince ya da klavye
+  açılıp kapanınca). Şimdi WeatherScreen denetleyiciyi kendisi dinler (ListenableBuilder).
+- setPlace, süren bir yenileme varken düşüyordu (_busy) ve eski istek bitince _lastFetch yenilendiği için yeni yer 15 dk
+  sonra geliyordu. Şimdi her yer değişiminde _gen artar, eski yerin geç gelen sonucu atılır; meşgulken istenen yenileme
+  (_again) iş bitince hemen yapılır. Ağ kısmı _download'a ayrıldı; WeatherController.debugFetch (yalnız test) ağı taklit eder.
+- Doğrulayıcı yeni yerin verisini reddedebiliyordu: c9 (METAR ±14 °C) yükseklik farkını saymıyordu (dağ/kayak merkezi ↔
+  ovadaki havalimanı); c8 ovadaki soğuk hava birikmesini (dağ 6 °C'den ılık) hata sayıyordu. c9 artık 6,5 °C/km ile taşır
+  (1.500 m'den büyük farkta kıyas yok), c8 eşiği 12 °C. Yeni seçilen yerin ilk verisi eski yerin verisiyle ani sapma
+  kıyasına girmez; doğrulanınca hemen gösterilir.
+- Geçişte ekranın üstünde "X yükleniyor…"; geçilemezse (internet yok, veri tutarsız) kısa açıklama 8 sn görünür ve ekrandaki
+  yerde kalınır (sonradan kendiliğinden atlamaz).
+- Testler: test/place_switch_test.dart (ekranın yenilenmesi, "yükleniyor", art arda seçim, internet yokken, dağ ve ova).

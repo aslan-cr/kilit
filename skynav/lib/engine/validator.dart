@@ -36,13 +36,23 @@ class Validator {
   // (yakın istasyonda sis GÖZLENDİYSE gerçektir: model nemi tutmasa da geçerli)
   static bool _c7(WeatherSnapshot s, Analysis a) =>
       a.fogProb < 60 || s.humidity > 80 || (s.temp - s.dewPoint) < 3 || (s.obsWx?.fog ?? false) || (s.obsWx?.fogPatches ?? false);
-  // 8 dağ–şehir farkı: yüksek dağ şehirden çok daha sıcak olamaz
+  // 8 dağ–şehir farkı: yüksek dağ şehirden çok daha sıcak olamaz.
+  // Kışın ovada (Erzurum, Kars, Göksun, Elbistan) soğuk hava birikir, dağ ovadan 10 °C kadar ılık olabilir (gerçek);
+  // 12 °C'den büyük fark hata sayılır.
   static bool _c8(WeatherSnapshot s) {
     for (final m in s.mountains) {
-      if (m.tempC != null && s.place.elevation != null && m.elevation > (s.place.elevation ?? 0) + 200 && m.tempC! > s.temp + 6) return false;
+      if (m.tempC != null && s.place.elevation != null && m.elevation > (s.place.elevation ?? 0) + 200 && m.tempC! > s.temp + 12) return false;
     }
     return true;
   }
-  // 9 METAR çapraz kontrol
-  static bool _c9(WeatherSnapshot s) => s.metar?.tempC == null || (s.metar!.tempC! - s.temp).abs() < 14;
+  // 9 METAR çapraz kontrol. İstasyon (çoğu havalimanı, ovada) ile yer arasındaki yükseklik farkı 6,5 °C/km ile
+  // hesaba katılır: dağdaki yer, ovadaki istasyondan doğal olarak çok soğuktur (Nurhak Dağı 3.071 m ↔ havalimanı 525 m ≈ 16 °C).
+  static bool _c9(WeatherSnapshot s) {
+    final m = s.metar;
+    if (m == null || m.tempC == null) return true;
+    final here = s.gridElevation ?? s.place.elevation;
+    final dh = m.elevationM == null || here == null ? 0.0 : m.elevationM! - here;
+    if (dh.abs() > 1500) return true; // çok farklı yükseklik: istasyon bu yeri temsil etmez
+    return (m.tempC! + dh * .0065 - s.temp).abs() < 14;
+  }
 }

@@ -186,12 +186,12 @@ class WeatherSnapshot {
     this.googleUsed = false, this.widgetBase, this.obsWx,
   });
 
-  WeatherSnapshot copyWith({bool? fromCache, List<Mountain>? mountains, MetarObs? metar,
+  WeatherSnapshot copyWith({GeoPoint2? place, DateTime? fetchedAt, bool? fromCache, List<Mountain>? mountains, MetarObs? metar,
           double? temp, double? feelsLike, double? dewPoint, double? wetBulb, List<HourPoint>? hourly, List<DayPoint>? daily,
           double? obsCorrection, String? obsStation, Map<String, double>? modelTemp24h, bool? googleUsed, WeatherSnapshot? widgetBase,
           double? precip, double? snowfall, double? cloudCover, double? visibilityM, List<NowPoint>? nowcast, ObsWx? obsWx, int? weatherCode}) =>
       WeatherSnapshot(
-        place: place, fetchedAt: fetchedAt, fromCache: fromCache ?? this.fromCache,
+        place: place ?? this.place, fetchedAt: fetchedAt ?? this.fetchedAt, fromCache: fromCache ?? this.fromCache,
         temp: temp ?? this.temp, feelsLike: feelsLike ?? this.feelsLike, humidity: humidity, dewPoint: dewPoint ?? this.dewPoint,
         pressure: pressure, windSpeed: windSpeed, windDir: windDir, windGust: windGust,
         cloudCover: cloudCover ?? this.cloudCover, cloudHigh: cloudHigh, precip: precip ?? this.precip, snowfall: snowfall ?? this.snowfall,

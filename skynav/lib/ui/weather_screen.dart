@@ -59,9 +59,26 @@ class WeatherScreen extends StatelessWidget {
     return Kanki.pick(l, seed);
   }
 
+  // Ekran veriyi kendisi dinler: AppShell'de sabit (const) kurulduğu için üstteki yenileme buraya inmez.
+  // (Önceden yeni yerin verisi gelince ekran güncellenmiyordu: "yerler arasında geçiş yapmıyor".)
   @override
-  Widget build(BuildContext context) {
-    final w = WeatherController.I;
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: WeatherController.I,
+        builder: (context, _) {
+          final w = WeatherController.I;
+          final busy = w.switching != null || w.switchNote != null;
+          return Stack(children: [
+            Positioned.fill(child: _screen(context, w)),
+            Positioned(left: 18, right: 18, top: 10, child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: busy ? _SwitchBanner(key: ValueKey('${w.switching?.name}|${w.switchNote}'), to: w.switching, note: w.switchNote, onClose: w.clearSwitchNote)
+                  : const SizedBox.shrink(),
+            )),
+          ]);
+        },
+      );
+
+  Widget _screen(BuildContext context, WeatherController w) {
     final s = w.confirmed, a = w.analysis;
     if (s == null || a == null) return _Loading(offline: w.offline, onPick: () => _pickPlace(context));
 
@@ -586,6 +603,33 @@ class _ToolTile extends StatelessWidget {
         Text(title, style: T.body.copyWith(fontWeight: FontWeight.w700, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
         Text(sub, style: T.small.copyWith(fontSize: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis),
       ]);
+}
+
+/// Yer geçişi: "Göksun yükleniyor…"; geçilemediyse kısa açıklama (kapatılabilir).
+class _SwitchBanner extends StatelessWidget {
+  final GeoPoint2? to; final String? note; final VoidCallback onClose;
+  const _SwitchBanner({super.key, this.to, this.note, required this.onClose});
+  @override
+  Widget build(BuildContext context) {
+    final t = to;
+    final text = t == null ? note ?? '' : t.name == 'Konumum' || t.name.isEmpty ? 'Konumuna dönülüyor…' : '${t.name} yükleniyor…';
+    return Container(
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
+          boxShadow: const [BoxShadow(color: Color(0x26000000), blurRadius: 18, offset: Offset(0, 6))]),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(14, t == null ? 4 : 11, t == null ? 2 : 14, t == null ? 4 : 11),
+        child: Row(children: [
+          if (t != null)
+            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: kAccent))
+          else
+            const Icon(Icons.info_outline_rounded, size: 20, color: kWarn),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: T.small.copyWith(color: kInk, fontWeight: FontWeight.w600))),
+          if (t == null) IconButton(icon: const Icon(Icons.close_rounded, size: 20, color: kInkSoft), tooltip: 'Kapat', onPressed: onClose),
+        ]),
+      ),
+    );
+  }
 }
 
 class _Loading extends StatelessWidget {

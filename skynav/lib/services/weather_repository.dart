@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -42,6 +43,22 @@ class WeatherController extends ChangeNotifier {
   Analysis? _candAnalysis;
   GeoPoint2? _place;
   GeoPoint2? get place => _place;
+
+  /// Yer değişirken geçilen yer (ekranda "X yükleniyor…"); null = geçiş yok.
+  GeoPoint2? switching;
+  /// Yer geçişi olmadıysa kısa açıklama (ekranda gösterilir; yeni geçişte ya da kapatınca silinir).
+  String? switchNote;
+  void clearSwitchNote() { switchNote = null; notifyListeners(); }
+  /// Ekrandaki verinin istendiği yer (null = GPS). Geçiş olmazsa buraya dönülür.
+  GeoPoint2? _shown;
+  /// Her yer değişiminde artar: eski yer için başlamış isteğin sonucu atılır.
+  int _gen = 0;
+  /// Meşgulken istenen yenileme: eldeki iş bitince hemen yeniden.
+  bool _again = false;
+
+  /// Yalnızca test: ağ yerine bu çağrılır (yer → hazır veri).
+  @visibleForTesting
+  static Future<WeatherSnapshot> Function(GeoPoint2 p)? debugFetch;
   DateTime _lastFetch = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastMountain = DateTime.fromMillisecondsSinceEpoch(0);
   List<Mountain> _mountains = const [];
@@ -90,56 +107,103 @@ class WeatherController extends ChangeNotifier {
     }
   }
 
-  Future<void> setPlace(GeoPoint2 p) async { _place = p; _lastFetch = DateTime.fromMillisecondsSinceEpoch(0); _mountains = const []; await refresh(force: true); }
-  Future<void> useGps() async { _place = null; await refresh(force: true); }
+  Future<void> setPlace(GeoPoint2 p) => _switchTo(p);
+  Future<void> useGps() => _switchTo(null);
+
+  /// Yer değiştir: eski yer için süren istek beklenmez (sonucu atılır), yeni yerin verisi gelince ekran hemen geçer.
+  Future<void> _switchTo(GeoPoint2? p) {
+    _place = p; _gen++;
+    _lastFetch = DateTime.fromMillisecondsSinceEpoch(0);
+    _mountains = const []; _lastMountain = DateTime.fromMillisecondsSinceEpoch(0);
+    _candidate = null; _candAnalysis = null;
+    switching = p ?? const GeoPoint2(0, 0, name: 'Konumum');
+    switchNote = null;
+    notifyListeners();
+    return refresh(force: true);
+  }
+
+  void _switchFailed(String why) {
+    final n = switching?.name ?? '';
+    switching = null;
+    final note = switchNote = '${n.isEmpty ? 'Seçtiğin yer' : n}: $why';
+    _place = _shown; // ekrandaki yerde kal (yoksa 15 dk sonra kendiliğinden atlardı)
+    Timer(const Duration(seconds: 8), () { if (switchNote == note) clearSwitchNote(); });
+  }
 
   Future<void> refresh({bool force = false}) async {
-    if (_busy) return;
+    if (_busy) { if (force) _again = true; return; }
     if (!force && DateTime.now().difference(_lastFetch) < const Duration(seconds: 45)) return; // alt limit
     _busy = true;
+    final gen = _gen, want = _place;
     try {
       GeoPoint2 p;
-      if (_place != null) { p = _place!; }
+      if (want != null) { p = want; }
       else {
         final r = await LocationService.current();
+        if (gen != _gen) return; // bu arada başka yer seçildi
         locStatus = r.status; p = r.point;
       }
-      final conn = await Connectivity().checkConnectivity();
-      offline = conn.contains(ConnectivityResult.none);
-      final key = 'wx_${p.lat.toStringAsFixed(2)}_${p.lon.toStringAsFixed(2)}';
-      WeatherSnapshot? snap;
-      if (!offline) {
-        try {
-          snap = await _om.fetch(p, save: true);
-          // Dağ taraması ağır: 30 dk'da bir
-          if (_mountains.isEmpty || DateTime.now().difference(_lastMountain) > const Duration(minutes: 30)) {
-            try { _mountains = await _radar.scan(p); _lastMountain = DateTime.now(); } catch (_) {}
-          }
-          MetarObs? m;
-          try { m = await _metar.nearest(p); } catch (_) {}
-          final pre = snap.copyWith(mountains: _mountains, metar: m);
-          // İstasyon gözlemi: ölçülen sıcaklık + şu an gerçekte yağan/görülen (yağış türü, sis, bulut, görüş)
-          WeatherSnapshot observe(WeatherSnapshot x) => ObsWeather.apply(ObsCorrection.apply(x, DateTime.now()), DateTime.now());
-          final base = observe(pre);
-          // Google Weather (anahtar varsa): 6. kaynak. Önce harmanlanır, sonra istasyon gözlemi uygulanır.
-          GoogleForecast? g;
-          try { g = await GoogleWeather.I.forecast(p).timeout(const Duration(seconds: 15)); } catch (_) {}
-          snap = g == null ? base : observe(GoogleBlend.apply(pre, g, DateTime.now())).copyWith(widgetBase: base);
-          Store.cache.put(key, jsonEncode({'t': DateTime.now().millisecondsSinceEpoch}));
-          _lastFetch = DateTime.now();
-        } catch (_) { offline = true; }
+      final snap = await _download(p);
+      // Bu arada başka yer seçildiyse bu sonuç eski yerin: atılır (finally yeni yer için hemen yeniden ister)
+      if (gen != _gen) return;
+      if (snap == null) {
+        if (switching != null) _switchFailed(offline ? 'internete bağlanılamadı, geçilemedi' : 'hava verisi alınamadı');
+        notifyListeners(); return; // önbellek göstergesi: confirmed zaten ekranda
       }
-      if (snap == null) { notifyListeners(); return; } // önbellek göstergesi: confirmed zaten ekranda
+      _lastFetch = DateTime.now();
       final bias = (Store.prefs.get('bias_c', defaultValue: 0.0) as num).toDouble();
       final a = WeatherEngine.analyze(snap, biasCorrection: bias);
-      if (confirmed == null || confirmed!.fromCache) {
-        // İlk taze veri (ya da ekranda kayıtlı açılış verisi var): doğrula ve hemen göster
-        if (Validator.verify(snap, a, integrityOk: _integrity())) { confirmed = snap; analysis = a; lab = computeLab(snap, a); }
+      if (switching != null || confirmed == null || confirmed!.fromCache) {
+        // Yeni seçilen yer ya da ilk taze veri: eski yerin verisiyle kıyaslanmaz; doğrulanınca hemen gösterilir
+        if (Validator.verify(snap, a, integrityOk: _integrity())) {
+          confirmed = snap; analysis = a; lab = computeLab(snap, a);
+          _shown = want; switching = null;
+        } else if (switching != null) {
+          _switchFailed('gelen hava verisi tutarsız çıktı, biraz sonra yine dene');
+        }
       } else {
         _candidate = snap; _candAnalysis = a; // sonraki nabızda 10 kontrolle onaylanır
       }
       notifyListeners();
-    } finally { _busy = false; }
+    } finally {
+      _busy = false;
+      // meşgulken yer değişti ya da yenileme istendi: hemen yeniden
+      if (_again || gen != _gen) { _again = false; unawaited(refresh(force: true)); }
+    }
+  }
+
+  /// Ağdan: tahmin + dağlar + en yakın istasyon + (anahtar varsa) Google; istasyon gözlemi uygulanmış.
+  /// Bağlantı yoksa ya da tahmin alınamazsa null ([offline] işaretlenir).
+  Future<WeatherSnapshot?> _download(GeoPoint2 p) async {
+    final fake = debugFetch;
+    if (fake != null) {
+      offline = false;
+      try { return await fake(p); } catch (_) { offline = true; return null; }
+    }
+    final conn = await Connectivity().checkConnectivity();
+    offline = conn.contains(ConnectivityResult.none);
+    if (offline) return null;
+    final key = 'wx_${p.lat.toStringAsFixed(2)}_${p.lon.toStringAsFixed(2)}';
+    WeatherSnapshot? snap;
+    try {
+      snap = await _om.fetch(p, save: true);
+      // Dağ taraması ağır: 30 dk'da bir
+      if (_mountains.isEmpty || DateTime.now().difference(_lastMountain) > const Duration(minutes: 30)) {
+        try { _mountains = await _radar.scan(p); _lastMountain = DateTime.now(); } catch (_) {}
+      }
+      MetarObs? m;
+      try { m = await _metar.nearest(p); } catch (_) {}
+      final pre = snap.copyWith(mountains: _mountains, metar: m);
+      // İstasyon gözlemi: ölçülen sıcaklık + şu an gerçekte yağan/görülen (yağış türü, sis, bulut, görüş)
+      WeatherSnapshot observe(WeatherSnapshot x) => ObsWeather.apply(ObsCorrection.apply(x, DateTime.now()), DateTime.now());
+      final base = observe(pre);
+      // Google Weather (anahtar varsa): 6. kaynak. Önce harmanlanır, sonra istasyon gözlemi uygulanır.
+      GoogleForecast? g;
+      try { g = await GoogleWeather.I.forecast(p).timeout(const Duration(seconds: 15)); } catch (_) {}
+      snap = g == null ? base : observe(GoogleBlend.apply(pre, g, DateTime.now())).copyWith(widgetBase: base);
+      Store.cache.put(key, jsonEncode({'t': DateTime.now().millisecondsSinceEpoch}));
+    } catch (_) { offline = true; }
+    return snap;
   }
 
   /// Gözlem butonu: kullanıcının gerçek gözlemi ile motor kararını kıyasla, sapmayı öğren.
