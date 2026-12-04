@@ -1,26 +1,10 @@
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import '../data/models.dart';
+import '../data/ski_resorts.dart';
 import 'api_client.dart';
 
-/// Türkiye'deki başlıca kayak merkezleri (yaklaşık konum; yükseklikler pist alt/üst, yaklaşık).
-class SkiResort {
-  final String name, city;
-  final double lat, lon, base, top; // m
-  const SkiResort(this.name, this.city, this.lat, this.lon, this.base, this.top);
-  double get mid => (base + top) / 2;
-}
-
-const skiResorts = [
-  SkiResort('Palandöken', 'Erzurum', 39.860, 41.270, 2200, 3176),
-  SkiResort('Sarıkamış Cıbıltepe', 'Kars', 40.300, 42.530, 2100, 2634),
-  SkiResort('Erciyes', 'Kayseri', 38.540, 35.490, 2150, 3400),
-  SkiResort('Uludağ', 'Bursa', 40.105, 29.120, 1750, 2300),
-  SkiResort('Kartalkaya', 'Bolu', 40.610, 31.740, 1850, 2220),
-  SkiResort('Davraz', 'Isparta', 37.760, 30.740, 1650, 2635),
-  SkiResort('Kartepe', 'Kocaeli', 40.650, 30.090, 1450, 1650),
-  SkiResort('Ilgaz', 'Kastamonu', 41.070, 33.720, 1800, 2000),
-];
+export '../data/ski_resorts.dart';
 
 /// Bir merkezin anlık kar ve hava durumu (model tahmini, merkez orta yüksekliğinde).
 class SkiNow {
@@ -36,26 +20,48 @@ class SkiNow {
 class SkiService {
   static List<SkiNow>? _cache;
   static DateTime? _at;
+  static final Map<String, (DateTime, SkiNow)> _one = {};
 
-  /// Tüm merkezler tek istekte (Open-Meteo çoklu konum). 30 dk saklanır.
+  /// Tüm merkezler (Open-Meteo çoklu konum, 25'lik parçalar paralel). 30 dk saklanır.
   static Future<List<SkiNow>> load({http.Client? client}) async {
     if (_cache != null && _at != null && DateTime.now().difference(_at!) < const Duration(minutes: 30)) return _cache!;
-    String join(double Function(SkiResort) f, int d) => skiResorts.map((r) => f(r).toStringAsFixed(d)).join(',');
-    final body = await getJson(client ?? http.Client(), Uri.https('api.open-meteo.com', '/v1/forecast', {
-      'latitude': join((r) => r.lat, 3), 'longitude': join((r) => r.lon, 3), 'elevation': join((r) => r.mid, 0),
-      'hourly': 'snow_depth,snowfall,temperature_2m,wind_speed_10m,wind_gusts_10m,weather_code',
-      'past_days': '1', 'forecast_days': '3', 'wind_speed_unit': 'ms', 'timezone': 'auto',
-    }));
-    final out = parse(body, DateTime.now());
+    final c = client ?? http.Client();
+    final parts = [for (var i = 0; i < skiResorts.length; i += 25) skiResorts.sublist(i, math.min(i + 25, skiResorts.length))];
+    final res = await Future.wait([for (final p in parts) _fetch(c, p)]);
+    final out = [for (final r in res) ...r];
     _cache = out; _at = DateTime.now();
+    for (final s in out) { _one[s.r.name] = (_at!, s); }
     return out;
   }
 
-  /// Saf ayrıştırma: çoklu konumda yanıt bir dizi, tek konumda nesnedir.
-  static List<SkiNow> parse(Object? body, DateTime now) {
+  /// Yalnızca [p]'ye en yakın merkez (widget için; tek konum isteği). 30 dk saklanır.
+  static Future<SkiNow?> nearest(GeoPoint2 p, {http.Client? client}) async {
+    if (skiResorts.isEmpty) return null;
+    final r = skiResorts.reduce((x, y) => km(p, x) <= km(p, y) ? x : y);
+    final c = _one[r.name];
+    if (c != null && DateTime.now().difference(c.$1) < const Duration(minutes: 30)) return c.$2;
+    final l = await _fetch(client ?? http.Client(), [r]);
+    if (l.isEmpty) return null;
+    _one[r.name] = (DateTime.now(), l.first);
+    return l.first;
+  }
+
+  static Future<List<SkiNow>> _fetch(http.Client c, List<SkiResort> rs) async {
+    String join(double Function(SkiResort) f, int d) => rs.map((r) => f(r).toStringAsFixed(d)).join(',');
+    final body = await getJson(c, Uri.https('api.open-meteo.com', '/v1/forecast', {
+      'latitude': join((r) => r.lat, 4), 'longitude': join((r) => r.lon, 4), 'elevation': join((r) => r.mid, 0),
+      'hourly': 'snow_depth,snowfall,temperature_2m,wind_speed_10m,wind_gusts_10m,weather_code',
+      'past_days': '1', 'forecast_days': '3', 'wind_speed_unit': 'ms', 'timezone': 'auto',
+    }));
+    return parse(body, DateTime.now(), rs);
+  }
+
+  /// Saf ayrıştırma: çoklu konumda yanıt bir dizi, tek konumda nesnedir. [rs]: istekteki merkezler (sırasıyla).
+  static List<SkiNow> parse(Object? body, DateTime now, [List<SkiResort>? rs]) {
+    final resorts = rs ?? skiResorts;
     final list = body is List ? body : [body];
     final out = <SkiNow>[];
-    for (var k = 0; k < list.length && k < skiResorts.length; k++) {
+    for (var k = 0; k < list.length && k < resorts.length; k++) {
       final h = asMap(asMap(list[k])['hourly']);
       final times = [for (final t in strList(h['time'])) DateTime.parse(t)];
       if (times.isEmpty) continue;
@@ -65,7 +71,7 @@ class SkiService {
       final depth = v('snow_depth'), snow = v('snowfall'), t = v('temperature_2m'), w = v('wind_speed_10m'), g = v('wind_gusts_10m'), c = v('weather_code');
       double sum(List<double?> l, int a, int b) { var s = 0.0; for (var j = math.max(0, a); j < math.min(l.length, b); j++) { s += l[j] ?? 0; } return s; }
       double mx(List<double?> l, int a, int b) { var m = 0.0; for (var j = math.max(0, a); j < math.min(l.length, b); j++) { m = math.max(m, l[j] ?? 0); } return m; }
-      out.add(SkiNow(skiResorts[k],
+      out.add(SkiNow(resorts[k],
           snowCm: (opt(depth, i) ?? 0) * 100,
           new24: sum(snow, i - 23, i + 1),
           next72: sum(snow, i + 1, i + 73),

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../astro/tonight.dart';
 import '../data/models.dart';
+import '../data/place_catalog.dart';
+import '../data/ski_resorts.dart';
 import '../data/phrases.dart';
 import '../engine/compare.dart';
 import '../engine/formulas.dart';
@@ -24,6 +26,7 @@ import 'best_time_screen.dart';
 import 'garden_screen.dart';
 import 'climate_screen.dart';
 import 'detail_screens.dart';
+import 'place_guide.dart';
 import 'places_screen.dart';
 import 'ski_screen.dart';
 import 'plain.dart';
@@ -221,7 +224,10 @@ class _ExploreGrid extends StatelessWidget {
       // Mevsime göre: kışın kayak, baharda ve yazın bahçe önde
       ...() {
         final garden = (Icons.local_florist_rounded, 'Bahçe & tarla', gardenTeaser(s, now), const Color(0xFFEAF5E1), const Color(0xFF5A9A2E), GardenScreen(s: s) as Widget);
-        final ski = (Icons.downhill_skiing_rounded, 'Kayak merkezleri', 'Palandöken, Sarıkamış, Erciyes…', const Color(0xFFE4EEFB), const Color(0xFF3B7DDD), SkiScreen(here: s.place) as Widget);
+        final near = skiResorts.isEmpty ? null : skiResorts.reduce((x, y) =>
+            PlaceCatalog.km(s.place.lat, s.place.lon, x.lat, x.lon) <= PlaceCatalog.km(s.place.lat, s.place.lon, y.lat, y.lon) ? x : y);
+        final ski = (Icons.downhill_skiing_rounded, 'Kayak merkezleri', near == null ? 'Türkiye geneli' : '${skiResorts.length} merkez · en yakını ${near.name}',
+            const Color(0xFFE4EEFB), const Color(0xFF3B7DDD), SkiScreen(here: s.place) as Widget);
         return now.month >= 11 || now.month <= 3 ? [ski, garden] : [garden, ski];
       }(),
       (Icons.thermostat_auto_rounded, 'İklim', climateTeaser(s, now) ?? '30 yıllık normaller', const Color(0xFFFFF4E0), kWarn, ClimateScreen(s: s)),
@@ -609,18 +615,37 @@ class _PlaceSheet extends StatefulWidget {
 class _PlaceSheetState extends State<_PlaceSheet> {
   final _q = TextEditingController();
   List<GeoPoint2> _res = [];
+  /// Yer rehberinden (internetsiz) anında bulunanlar: kayak merkezleri, Kahramanmaraş'ın her yeri.
+  List<CatalogPlace> _local = [];
   bool _busy = false, _offline = false, _searched = false;
   Timer? _debounce;
   int _seq = 0;
 
   @override
+  void initState() {
+    super.initState();
+    PlaceCatalog.load().then((_) { if (mounted && _q.text.trim().length >= 2) setState(() => _local = _findLocal(_q.text)); });
+  }
+
+  @override
   void dispose() { _debounce?.cancel(); _q.dispose(); super.dispose(); }
 
-  /// Yazarken arar (kısa beklemeyle); en son yazılanın sonucu gösterilir.
+  List<CatalogPlace> _findLocal(String v) => PlaceCatalog.search(v, near: WeatherController.I.confirmed?.place);
+
+  /// Yazarken arar: rehberdekiler hemen, internet sonuçları kısa beklemeyle; en son yazılanın sonucu gösterilir.
   void _onChanged(String v) {
     _debounce?.cancel();
-    if (v.trim().length < 2) { setState(() { _res = []; _searched = false; _offline = false; _busy = false; }); return; }
+    if (v.trim().length < 2) { setState(() { _res = []; _local = []; _searched = false; _offline = false; _busy = false; }); return; }
+    setState(() => _local = _findLocal(v));
     _debounce = Timer(const Duration(milliseconds: 450), () => _search(v));
+  }
+
+  /// Rehber ekranı (Kahramanmaraş ya da kayak merkezleri). Yer eklerken kaydedilince bu pencere de kapanır.
+  Future<void> _guide({required bool ski}) async {
+    Sfx.tap();
+    final done = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) =>
+        PlaceGuideScreen(ski: ski, add: widget.add, here: WeatherController.I.confirmed?.place)));
+    if (done == true && mounted) Navigator.pop(context);
   }
 
   Future<void> _search(String v) async {
@@ -650,8 +675,12 @@ class _PlaceSheetState extends State<_PlaceSheet> {
   Widget build(BuildContext context) {
     final saved = LocationService.places();
     final mq = MediaQuery.of(context);
-    final note = _busy ? null : _offline ? 'İnternete bağlanılamadı. Bağlantını kontrol edip tekrar dene.'
-        : _searched && _res.isEmpty ? '"${_q.text.trim()}" bulunamadı. İl ya da ilçe adını dene.' : null;
+    final note = _busy ? null : _offline && _local.isNotEmpty ? 'İnternet yok: yalnızca rehberdeki yerler gösteriliyor.'
+        : _offline ? 'İnternete bağlanılamadı. Bağlantını kontrol edip tekrar dene.'
+        : _searched && _res.isEmpty && _local.isEmpty ? '"${_q.text.trim()}" bulunamadı. İl ya da ilçe adını dene.' : null;
+    // internetten gelenlerden rehberdekilerle aynı yer olanlar (1,5 km içinde) gösterilmez
+    final online = [for (final p in _res) if (!_local.any((l) => PlaceCatalog.km(l.lat, l.lon, p.lat, p.lon) < 1.5)) p];
+    final typing = _q.text.trim().length >= 2;
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, mq.viewInsets.bottom + 24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -661,7 +690,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
         TextField(
           controller: _q, textInputAction: TextInputAction.search, autofocus: widget.add,
           decoration: InputDecoration(
-            hintText: 'Şehir, ilçe, mahalle, köy ara…', prefixIcon: const Icon(Icons.search),
+            hintText: 'Şehir, mahalle, köy, dağ, kayak merkezi ara…', prefixIcon: const Icon(Icons.search),
             filled: true, fillColor: kIce, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
             suffixIcon: _busy ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
                 : _q.text.isNotEmpty ? IconButton(icon: const Icon(Icons.close_rounded), onPressed: () { _q.clear(); _onChanged(''); }) : null,
@@ -678,7 +707,22 @@ class _PlaceSheetState extends State<_PlaceSheet> {
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: mq.size.height * .5),
           child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
-            for (final p in _res) ListTile(contentPadding: EdgeInsets.zero,
+            for (final c in _local) ListTile(contentPadding: EdgeInsets.zero,
+                leading: () { final (ic, col) = placeIcon(c.kind); return IconBadge(ic, color: col, size: 38); }(),
+                title: Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: Text(c.detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(fontSize: 12)),
+                trailing: widget.add ? null : IconButton(icon: const Icon(Icons.bookmark_add_outlined, color: kAccent), tooltip: 'Kaydet (Evim, Anneannem…)', onPressed: () => _save(c.point)),
+                onTap: () async {
+                  if (widget.add) { await _save(c.point); if (context.mounted) Navigator.pop(context); return; }
+                  WeatherController.I.setPlace(c.point); Navigator.pop(context);
+                }),
+            if (!typing) ...[
+              _GuideLink(icon: Icons.location_city_rounded, color: const Color(0xFF5A9A2E), title: 'Kahramanmaraş rehberi',
+                  sub: 'Mahalle ve köyler, dağlar, yaylalar, göller', onTap: () => _guide(ski: false)),
+              _GuideLink(icon: Icons.downhill_skiing_rounded, color: kSnow, title: 'Kayak merkezleri',
+                  sub: 'Türkiye\'nin ${skiResorts.length} merkezi, illere göre', onTap: () => _guide(ski: true)),
+            ],
+            for (final p in online) ListTile(contentPadding: EdgeInsets.zero,
                 leading: IconBadge(widget.add ? Icons.add_location_alt_outlined : Icons.place_outlined, color: widget.add ? kAccent : kInkSoft, size: 38),
                 title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
                 subtitle: p.elevation == null ? null : Text('${p.elevation!.round()} m', style: T.small.copyWith(fontSize: 12)),
@@ -699,6 +743,20 @@ class _PlaceSheetState extends State<_PlaceSheet> {
       ]),
     );
   }
+}
+
+/// Konum penceresinde rehber kısayolu.
+class _GuideLink extends StatelessWidget {
+  final IconData icon; final Color color; final String title, sub; final VoidCallback onTap;
+  const _GuideLink({required this.icon, required this.color, required this.title, required this.sub, required this.onTap});
+  @override
+  Widget build(BuildContext context) => ListTile(
+        contentPadding: EdgeInsets.zero, onTap: onTap,
+        leading: IconBadge(icon, color: color, size: 38),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: T.small.copyWith(fontSize: 12)),
+        trailing: const Icon(Icons.chevron_right_rounded, color: kInkFaint),
+      );
 }
 
 // ── Çizimler ───────────────────────────────────────────────────────────────

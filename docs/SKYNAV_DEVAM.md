@@ -334,3 +334,38 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   (maskot, widget, bildirim de). Veriden de denetlenir (saat içi dilimler eşitse kaba).
 - Testler: test/obs_weather_test.dart (gerçekçi METAR metinleri, uygulama kuralları, gün ikonu, kaba nowcast),
   test/sat_layers_test.dart. Canlı test: ham METAR + gözlem özeti, ham↔genel gün ikonu, uydu karoları.
+
+## 3.9.0+37 — Yer rehberi (internetsiz): Kahramanmaraş'ın her yeri + Türkiye'nin kayak merkezleri
+- Kullanıcı: "Türkiye'deki her şehrin kayak merkezlerinin neredeyse hepsi olsun ama en çok Maraş'taki yerler olsun…
+  tüm kayak merkezleri, tüm yerler, tüm dağlar, tüm mahalleler". UYDURMA YER/YÜKSEKLİK YOK: hepsi açık veriden.
+- Veri üretimi: `python3 skynav/tools/places/build.py <Deneme-At-lyesi->/skynav_places` →
+  skynav/assets/places/kahramanmaras.json + skynav/lib/data/ski_resorts.dart. Ham veri Deneme Atölyesi
+  .github/scripts/skynav_places.py ile GitHub Actions'ta toplanır (bu kapsayıcının vekili overpass, wikipedia, nominatim,
+  open-meteo'yu engelliyor). Parçalar: ski, km, extra (GeoNames, Vikipedi, Wikidata), extra2, ski2 (küme adları + eksik
+  yükseklikler: Copernicus DEM / Open-Meteo, 50 noktada 8 sn; 429'da OpenTopoData SRTM30m). Overpass aynaları sık 502/504 verir.
+- Kahramanmaraş (1.817 yer): il merkezi + 11 ilçe, 14 belde, 636 mahalle, 568 köy, 125 mezra, 257 dağ/tepe, 21 yayla,
+  32 göl/baraj, 46 doğa, 73 tarihi yer, 32 mevki, havalimanı. Büyükşehir: eski köyler hukuken mahalle; kırsalda resmî
+  adı olan "Köy", kentteki ya da resmî olmayan "Mahalle" (kırsalsa "X yakını" = 8 km içindeki en yakın köy/belde).
+  Kentsel: merkezden c 7 / ilçe 4 / belde 2 km ve merkezden en çok 220 m yüksek. Resmî adlar: Vikipedi kategorileri,
+  Wikidata mahalle öğeleri, OSM admin_level=8. Tekrar ayıklama ada göre yarıçaplı (Dağları/Ovası/Gölü 25 km, Dağı 10 km…),
+  "Nurhak Dağı" ≠ "Nurhak Dağları" (çoğul koruması). Yükseklik: OSM ele yalnızca DEM'den ≤300 m farklıysa; yoksa DEM.
+- Biçim: {"src": "...", "items": [[ad, tür, ilçe, enlem, boylam, yükseklik|null, "diğer;adlar", yakın?]]};
+  tür kodları c il merkezi, i ilçe, b belde, m mahalle, k köy, z mezra, d dağ, y yayla, g göl/baraj, n doğa, t tarihi,
+  l mevki, h havalimanı.
+- Kayak (33 merkez, 29 il): OSM lift/pist uçları 2,5 km tek bağlantıyla kümelenir; alt = en alçak kayak lifti alt istasyonu
+  (ulaşım teleferiği sayılmaz: gondol/teleferik pist altından en çok 100 m, diğerleri 250 m aşağıda başlayabilir), yoksa
+  en alçak pist ucu; üst = en yüksek lift/pist ucu. Yalnız OSM alanı olanlarda DEM (alt = üst). Palandöken listede ilk.
+  EKLENMEYENLER (doğrulanamadı): Hazarbaba (OSM'de yok), adsız Karabük kümesi (41.065, 32.463), Erzincan 2. küme (39.867, 39.029).
+- Uygulama: lib/data/place_catalog.dart (PlaceKind, CatalogPlace, arama: Türkçe anahtar, ekli sözcükler "mahallesi/yaylaları",
+  çok sözcük "göksun yayla" / "erciyes kayak", diğer ad "Maraş", eşit puanda yakın önde; describe(): ad türü zaten söylüyorsa
+  tür yazılmaz, başlık altında ilçe/il yazılmaz). lib/ui/place_guide.dart: PlaceGuideScreen (Maraş genel bakış + bölümler,
+  ilçelere göre açılır gruplar, dağlar yüksekliğe göre; kayak: en yakın 3 + illere göre; Yerlerim'e kaydet).
+  Konum penceresi: yazınca rehberdekiler hemen (internet beklemeden), internetten gelenlerden 1,5 km içinde aynı olanlar
+  gizli; yazı yokken "Kahramanmaraş rehberi" ve "Kayak merkezleri" kısayolları. Kayak ekranı tüm merkezler (Open-Meteo
+  25'lik parçalar paralel), kayak widget'ı yalnız en yakın merkezi ister (SkiService.nearest). Keşfet kartı
+  "33 merkez · en yakını X". Üstteki yer hapı uzun adlara göre genişler.
+- Lisans (Kaynaklar'a eklendi): OpenStreetMap katkıcıları (ODbL; kahramanmaras.json türetilmiş veritabanıdır), GeoNames
+  (CC BY 4.0), Wikidata (CC0), Vikipedi (CC BY-SA 4.0); yükseklikler OSM, Copernicus DEM (Open-Meteo), GeoNames SRTM.
+- Testler: test/place_catalog_test.dart, test/place_assets_test.dart (gerçek veri), test/place_sheet_test.dart,
+  test/shots/places_preview_test.dart (yalnız SHOTS_DIR ile; rehber ve arama ekran görüntüleri).
+  Bilinen: test/shots/shots_test.dart bu kapsayıcıda in_app_purchase kanalı olmadığı için hata verir (3.8.0'da da aynı).

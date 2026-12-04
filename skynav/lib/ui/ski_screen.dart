@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import '../data/models.dart';
+import '../data/place_catalog.dart';
+import '../services/audio_service.dart';
+import '../services/weather_repository.dart';
 import '../services/ski_service.dart';
 import 'bento.dart';
 import 'hero_scene.dart' show deg;
@@ -43,7 +46,8 @@ class _SkiScreenState extends State<SkiScreen> {
       body: RefreshIndicator(
         onRefresh: () async { final v = await SkiService.load(); if (mounted) setState(() => _d = v); },
         child: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 40), children: [
-          Text('En yakın merkez üstte. Kar ve hava, pistlerin orta yüksekliği için model tahminidir; merkezin kendi kar raporu değildir.',
+          Text('En yakın merkez üstte. Kar ve hava, pistlerin orta yüksekliği için model tahminidir; merkezin kendi kar raporu değildir. '
+              'Dokun: o merkezin tüm havası.',
               style: T.small.copyWith(fontSize: 12.5)),
           const SizedBox(height: 12),
           if (d == null)
@@ -71,12 +75,17 @@ class _ResortCard extends StatelessWidget {
     final depth = s.snowCm.round();
     return Bento(
       padding: const EdgeInsets.all(16),
+      onTap: () {
+        Sfx.tap();
+        WeatherController.I.setPlace(CatalogPlace.resort(s.r).point);
+        Navigator.of(context).popUntil((r) => r.isFirst);
+      },
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(s.r.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _st(16.5, FontWeight.w800, kInk)),
-            Text('${s.r.city} · ${km.round()} km · ${s.r.base.round()}–${s.r.top.round()} m', maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: _st(12, FontWeight.w600, kInkSoft)),
+            Text('${s.r.city} · ${km.round()} km · ${s.r.top > s.r.base + 20 ? '${PlaceCatalog.meters(s.r.base)}–${PlaceCatalog.meters(s.r.top)}' : PlaceCatalog.meters(s.r.base)} m',
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: _st(12, FontWeight.w600, kInkSoft)),
           ])),
           WxGlyph(wxFromCode(s.code), size: 34),
         ]),

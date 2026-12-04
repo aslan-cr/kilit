@@ -160,7 +160,8 @@ class _PlacePill extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               const Icon(Icons.location_on_rounded, size: 16, color: Colors.white),
               const SizedBox(width: 6),
-              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 170), child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+              // uzun adlar ("Yedikuyular Kayak Merkezi") geniş ekranda sığsın
+              ConstrainedBox(constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width - 170).clamp(150.0, 260.0)), child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w600, color: Colors.white))),
               if (elevation != null) ...[
                 const SizedBox(width: 6),

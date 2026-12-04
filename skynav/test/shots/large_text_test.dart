@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skynav/data/models.dart';
+import 'package:skynav/data/place_catalog.dart';
 import 'package:skynav/engine/weather_engine.dart';
 import 'package:skynav/services/store.dart';
 import 'package:skynav/services/weather_repository.dart';
@@ -11,6 +12,7 @@ import 'package:skynav/ui/app_shell.dart';
 import 'package:skynav/ui/best_time_screen.dart';
 import 'package:skynav/ui/garden_screen.dart';
 import 'package:skynav/ui/detail_screens.dart';
+import 'package:skynav/ui/place_guide.dart';
 import 'package:skynav/ui/places_screen.dart';
 import 'package:skynav/ui/ski_screen.dart';
 import 'package:skynav/ui/compare_screen.dart';
@@ -20,6 +22,22 @@ import 'package:skynav/services/air_service.dart';
 import 'package:skynav/ui/theme.dart';
 import 'package:skynav/ui/weather_screen.dart' show SkyMoonPage, ToolsPage;
 import 'shots_test.dart' show fake;
+
+/// Rehber ekranları için örnek yerler (uzun adlarla taşma denemesi).
+final guidePlaces = [
+  CatalogPlace(name: 'Kahramanmaraş', area: 'Kahramanmaraş', kind: PlaceKind.city, lat: 37.585, lon: 36.937, ele: 568, km: true),
+  for (final d in ['Afşin', 'Andırın', 'Çağlayancerit', 'Ekinözü', 'Elbistan', 'Göksun', 'Nurhak', 'Pazarcık', 'Türkoğlu'])
+    CatalogPlace(name: d, area: d, kind: PlaceKind.district, lat: 37.9, lon: 36.9, ele: 1000, km: true),
+  for (var i = 0; i < 30; i++)
+    CatalogPlace(name: i == 0 ? 'Yukarıkaraağaçlıoğlu Gölbaşıyeniyurt' : 'Mahalle $i', area: i.isEven ? 'Onikişubat' : 'Göksun',
+        kind: i % 3 == 0 ? PlaceKind.quarter : PlaceKind.village, lat: 37.6 + i / 100, lon: 36.9, ele: 900.0 + i, km: true),
+  CatalogPlace(name: 'Berit Dağı', area: 'Göksun', kind: PlaceKind.peak, lat: 38.1, lon: 37.0, ele: 3027, km: true),
+  CatalogPlace(name: 'Tekir Yaylası', area: 'Onikişubat', kind: PlaceKind.yayla, lat: 37.7, lon: 36.9, ele: 1400, km: true),
+  CatalogPlace(name: 'Sır Baraj Gölü', area: 'Dulkadiroğlu', kind: PlaceKind.water, lat: 37.5, lon: 36.8, ele: 400, km: true),
+  CatalogPlace(name: 'Yedikuyular Kayak Merkezi', area: 'Kahramanmaraş', kind: PlaceKind.ski, lat: 37.68, lon: 36.92, ele: 1980, top: 2300, km: true),
+  CatalogPlace(name: 'Sarıkamış Cıbıltepe Kayak Merkezi', area: 'Kars', kind: PlaceKind.ski, lat: 40.3, lon: 42.53, ele: 2100, top: 2634),
+  CatalogPlace(name: 'Palandöken Kayak Merkezi', area: 'Erzurum', kind: PlaceKind.ski, lat: 39.86, lon: 41.27, ele: 2200, top: 3176),
+];
 
 void main() {
   setUpAll(() async {
@@ -74,6 +92,9 @@ void main() {
       ('kayak', SkiScreen(here: s.place, data: [for (final r in skiResorts) SkiNow(r, snowCm: 120, new24: 14, next72: 38, temp: -12, wind: 9, gust: 19, gustNext12: 22, code: 73)])),
       ('kıyas', CompareScreen(a: PlaceNow(place: const GeoPoint2(39.9, 41.27, name: 'Doğubayazıt, Ağrı'), temp: -12, tMax: -8, tMin: -21, wind: 4, precip: 0, cloud: 0, code: 0, isDay: true, days: s.daily),
           b: PlaceNow(place: const GeoPoint2(39.95, 41.1, name: 'Anneannemin köyü'), temp: -15, tMax: -10, tMin: -24, wind: 3, precip: 0, cloud: 0, code: 73, isDay: true, days: s.daily))),
+      ('rehber', PlaceGuideScreen(here: const GeoPoint2(37.58, 36.93), places: guidePlaces)),
+      ('rehber mahalle', PlaceGuideScreen(here: const GeoPoint2(37.58, 36.93), places: guidePlaces, initial: GuideCat.settlements)),
+      ('rehber kayak', PlaceGuideScreen(ski: true, here: const GeoPoint2(37.58, 36.93), places: guidePlaces)),
       ('hava', AirScreen(s: s, data: [for (var i = 0; i < 72; i++) AirPoint(DateTime.now().add(Duration(hours: i - 24)), 64.0 + i % 9, 31, 70, 120, 44)])),
     ]) {
       cur = name;

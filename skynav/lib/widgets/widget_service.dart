@@ -48,14 +48,12 @@ class WidgetService {
     await one(_hourly, 'hourly_img', HourlyWidgetFace(s: s, place: place, now: now, a: a), const Size(320, 160));
     await one(_moon, 'moon_img', MoonWidgetFace(lat: s.place.lat, lon: s.place.lon, now: now), const Size(160, 160));
     await one(_air, 'air_img', AirWidgetFace(s: s, place: place), const Size(160, 160));
-    // Kayak: yalnızca widget eklenmişse ağdan alınır (30 dk saklanır); en yakın merkez
+    // Kayak: yalnızca widget eklenmişse ağdan alınır (30 dk saklanır)
     if (want(_ski)) {
       try {
-        final list = await SkiService.load();
-        if (list.isNotEmpty) {
-          final near = list.reduce((x, y) => SkiService.km(s.place, x.r) <= SkiService.km(s.place, y.r) ? x : y);
-          await one(_ski, 'ski_img', SkiWidgetFace(s: near, km: SkiService.km(s.place, near.r)), const Size(160, 160));
-        }
+        // yalnızca en yakın merkez istenir (tüm Türkiye değil)
+        final near = await SkiService.nearest(s.place);
+        if (near != null) await one(_ski, 'ski_img', SkiWidgetFace(s: near, km: SkiService.km(s.place, near.r)), const Size(160, 160));
       } catch (_) {}
     }
   }
