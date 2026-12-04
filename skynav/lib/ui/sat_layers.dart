@@ -61,11 +61,15 @@ class SatLayers {
     final m = _dayMemo[key];
     if (m != null) return m;
     var day = yesterday;
+    final c = client ?? http.Client();
     try {
       final u = gibsUrl(today).replaceFirst('{z}/{y}/{x}', '5/$y/$x');
-      final r = await (client ?? http.Client()).get(Uri.parse(u)).timeout(const Duration(seconds: 8));
+      final r = await c.get(Uri.parse(u)).timeout(const Duration(seconds: 8));
       if (r.statusCode == 200 && r.bodyBytes.isNotEmpty && await (dark ?? darkFraction)(r.bodyBytes) < .05) day = today;
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (client == null) c.close();
+    }
     // bugün henüz dolu değilse daha sonra yeniden denensin diye yalnızca "bugün" sonucu saklanır
     if (day == today) _dayMemo[key] = day;
     return day;
