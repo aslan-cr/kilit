@@ -84,7 +84,36 @@ class PlaceNow {
 class NowPoint {
   final DateTime time;
   final double precip, snowfall;
-  const NowPoint(this.time, this.precip, this.snowfall);
+  /// true: bu bölgede gerçek 15 dakikalık veri yok, saatlik tahminden bölünmüş (dakika hassasiyeti iddia edilmez).
+  final bool coarse;
+  const NowPoint(this.time, this.precip, this.snowfall, {this.coarse = false});
+}
+
+/// Yakın istasyonun (METAR) "şu an" gözlemi: yağış, gök gürültüsü, sis, bulut, görüş.
+class ObsWx {
+  /// İstasyonda şu an yağış var mı ve türü (bilinmiyorsa null).
+  final bool precip;
+  final PrecipKind? kind;
+  /// -1 hafif, 0 orta, 1 kuvvetli.
+  final int intensity;
+  final bool drizzle, showers, freezing, thunder, thunderNear, showersNear, fog, fogPatches, blowingSnow;
+  /// Hava grubu eksik ("//", otomatik istasyon sensörü yok): "yağış yok" denemez.
+  final bool wxMissing;
+  /// En kalabalık bulut katmanı (%); bulut grubu yoksa null. [clearLow]: CAVOK/NSC/SKC/CLR/NCD (alçak-orta bulut yok).
+  final double? cloudPct;
+  final bool clearLow, convective;
+  final double? visibilityM;
+  /// Türkçe kısa özet ("hafif kar, sis").
+  final String summary;
+  const ObsWx({this.precip = false, this.kind, this.intensity = 0, this.drizzle = false, this.showers = false, this.freezing = false,
+      this.thunder = false, this.thunderNear = false, this.showersNear = false, this.fog = false, this.fogPatches = false,
+      this.blowingSnow = false, this.wxMissing = false, this.cloudPct, this.clearLow = false, this.convective = false,
+      this.visibilityM, this.summary = ''});
+
+  /// İstasyon bizden çok farklı yükseklikteyse: yağış türü, sis ve savrulan kar oraya özgü olabilir.
+  ObsWx atOtherLevel() => ObsWx(precip: precip, intensity: intensity, drizzle: drizzle, showers: showers, freezing: freezing,
+      thunder: thunder, thunderNear: thunderNear, showersNear: showersNear, wxMissing: wxMissing, cloudPct: cloudPct,
+      clearLow: clearLow, convective: convective, visibilityM: visibilityM, summary: summary);
 }
 
 /// Tüm motor ve UI'nin tükettiği tek anlık görüntü.
@@ -133,6 +162,8 @@ class WeatherSnapshot {
   final String? obsStation;
   /// Google Weather tahmini ortalamaya katıldı mı (atıf gösterilir).
   final bool googleUsed;
+  /// Yakın istasyonun şu anki hava gözlemi (uygulandıysa).
+  final ObsWx? obsWx;
   /// Google katılmadan önceki hâli (widget'lar bunu çizer; arka plan görevi Google'ı çağırmaz, tutarlı kalsın).
   final WeatherSnapshot? widgetBase;
 
@@ -152,28 +183,29 @@ class WeatherSnapshot {
     this.aqPm10 = 0, this.aqPm25 = 0, this.aqDust = 0,
     this.metar, this.mountains = const [],
     this.gridElevation, this.blendModels = 0, this.obsCorrection, this.obsStation,
-    this.googleUsed = false, this.widgetBase,
+    this.googleUsed = false, this.widgetBase, this.obsWx,
   });
 
   WeatherSnapshot copyWith({bool? fromCache, List<Mountain>? mountains, MetarObs? metar,
           double? temp, double? feelsLike, double? dewPoint, double? wetBulb, List<HourPoint>? hourly, List<DayPoint>? daily,
-          double? obsCorrection, String? obsStation, Map<String, double>? modelTemp24h, bool? googleUsed, WeatherSnapshot? widgetBase}) =>
+          double? obsCorrection, String? obsStation, Map<String, double>? modelTemp24h, bool? googleUsed, WeatherSnapshot? widgetBase,
+          double? precip, double? snowfall, double? cloudCover, double? visibilityM, List<NowPoint>? nowcast, ObsWx? obsWx, int? weatherCode}) =>
       WeatherSnapshot(
         place: place, fetchedAt: fetchedAt, fromCache: fromCache ?? this.fromCache,
         temp: temp ?? this.temp, feelsLike: feelsLike ?? this.feelsLike, humidity: humidity, dewPoint: dewPoint ?? this.dewPoint,
         pressure: pressure, windSpeed: windSpeed, windDir: windDir, windGust: windGust,
-        cloudCover: cloudCover, cloudHigh: cloudHigh, precip: precip, snowfall: snowfall,
-        visibilityM: visibilityM, cape: cape, uv: uv, freezingLevelM: freezingLevelM,
-        snowDepthM: snowDepthM, wetBulb: wetBulb ?? this.wetBulb, weatherCode: weatherCode, isDay: isDay,
+        cloudCover: cloudCover ?? this.cloudCover, cloudHigh: cloudHigh, precip: precip ?? this.precip, snowfall: snowfall ?? this.snowfall,
+        visibilityM: visibilityM ?? this.visibilityM, cape: cape, uv: uv, freezingLevelM: freezingLevelM,
+        snowDepthM: snowDepthM, wetBulb: wetBulb ?? this.wetBulb, weatherCode: weatherCode ?? this.weatherCode, isDay: isDay,
         soil0: soil0, soil6: soil6, soil18: soil18, soil54: soil54, soil0Past3dAvg: soil0Past3dAvg,
-        pressureLevels: pressureLevels, hourly: hourly ?? this.hourly, daily: daily ?? this.daily, nowcast: nowcast,
+        pressureLevels: pressureLevels, hourly: hourly ?? this.hourly, daily: daily ?? this.daily, nowcast: nowcast ?? this.nowcast,
         ensembleMembers: ensembleMembers, ensembleSnowProb: ensembleSnowProb,
         ensembleRainProb: ensembleRainProb, modelTemp24h: modelTemp24h ?? this.modelTemp24h,
         modelPrecip24h: modelPrecip24h, aqPm10: aqPm10, aqPm25: aqPm25, aqDust: aqDust,
         metar: metar ?? this.metar, mountains: mountains ?? this.mountains,
         gridElevation: gridElevation, blendModels: blendModels,
         obsCorrection: obsCorrection ?? this.obsCorrection, obsStation: obsStation ?? this.obsStation,
-        googleUsed: googleUsed ?? this.googleUsed, widgetBase: widgetBase ?? this.widgetBase,
+        googleUsed: googleUsed ?? this.googleUsed, widgetBase: widgetBase ?? this.widgetBase, obsWx: obsWx ?? this.obsWx,
       );
 }
 

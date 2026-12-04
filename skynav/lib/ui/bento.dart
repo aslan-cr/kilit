@@ -322,7 +322,7 @@ class NowcastBlock extends StatelessWidget {
     return Bento(
       color: kBentoBlue, padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const BlockHead('Önümüzdeki 2 saat', dot: kSnow, trailing: _Trail('15 dakikalık tahmin')),
+        BlockHead('Önümüzdeki 2 saat', dot: kSnow, trailing: _Trail(n.coarse ? 'saatlik tahminden' : '15 dakikalık tahmin')),
         const SizedBox(height: 10),
         Row(children: [
           Container(width: 34, height: 34, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .8), shape: BoxShape.circle),

@@ -207,8 +207,9 @@ class MiniWidgetFace extends StatelessWidget {
 
   static String short(Nowcast n) {
     final noun = n.snow ? 'Kar' : 'Yağmur';
-    if (n.startsIn != null) return n.startsIn! <= 5 ? '$noun başlıyor' : '$noun ${n.startsIn} dk sonra';
-    if (n.endsIn != null) return '$noun ${n.endsIn} dk sonra diner';
+    // saatlik tahminden gelen bölgelerde dakika iddiası yok
+    if (n.startsIn != null) return n.coarse ? '$noun ${Nowcast.when(n.startsIn!, coarse: true)}' : n.startsIn! <= 5 ? '$noun başlıyor' : '$noun ${n.startsIn} dk sonra';
+    if (n.endsIn != null) return n.coarse ? '$noun ${n.endsIn! <= 60 ? '1 saatte' : '1–2 saatte'} diner' : '$noun ${n.endsIn} dk sonra diner';
     return '$noun sürüyor';
   }
 }

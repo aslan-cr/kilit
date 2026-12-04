@@ -7,6 +7,7 @@ import '../engine/brief.dart';
 import '../engine/garden.dart' show frostNotice;
 import '../engine/nowcast.dart';
 import '../engine/obs_correction.dart';
+import '../engine/obs_weather.dart';
 import '../engine/sky_notice.dart';
 import '../engine/weather_engine.dart';
 import '../services/icon_service.dart';
@@ -38,7 +39,7 @@ void callbackDispatcher() {
       // Yakın istasyonun gerçek ölçümüyle anlık sıcaklık düzeltmesi (uygulamadakiyle aynı)
       try {
         final m = await MetarService().nearest(p).timeout(const Duration(seconds: 10));
-        s = ObsCorrection.apply(s.copyWith(metar: m), DateTime.now());
+        s = ObsWeather.apply(ObsCorrection.apply(s.copyWith(metar: m), DateTime.now()), DateTime.now()); // + şu an gözlenen hava
       } catch (_) {}
       final a = WeatherEngine.analyze(s, biasCorrection: sp.getDouble('sn_bias') ?? 0);
       await IconService.updateFromBackground(a, s);

@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import '../data/models.dart';
+import '../engine/day_code.dart';
+import '../engine/nowcast.dart';
 import 'package:path_provider/path_provider.dart';
 import 'api_client.dart';
 
@@ -165,12 +167,18 @@ class OpenMeteoService {
       'longitude': coord(p.lon),
       'current': 'temperature_2m,weather_code,is_day,wind_speed_10m,precipitation,cloud_cover',
       'daily': 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,snowfall_sum,wind_speed_10m_max',
+      // günün genel ikonu için (günlük kod günün en kötü saatidir)
+      'hourly': 'weather_code,precipitation,snowfall,cloud_cover,precipitation_probability',
       'forecast_days': '7',
       'wind_speed_unit': 'ms',
       'timezone': 'auto',
     })));
     final cur = asMap(j['current']);
     final d = asMap(j['daily']);
+    final hj = asMap(j['hourly']);
+    final byDay = hoursByDay(strList(hj['time']), code: numList(hj['weather_code']), precip: numList(hj['precipitation']),
+        snow: numList(hj['snowfall']), cloud: numList(hj['cloud_cover']),
+        prob: [for (final v in numList(hj['precipitation_probability'])) v ?? double.nan]);
     final temp = toD(cur['temperature_2m']) ?? (throw const FormatException('Open-Meteo: current.temperature_2m yok'));
     return PlaceNow(
       place: p, temp: temp,
@@ -182,7 +190,8 @@ class OpenMeteoService {
         for (final (i, t) in strList(d['time']).indexed)
           DayPoint(date: DateTime.parse(t), tMax: at(numList(d['temperature_2m_max']), i), tMin: at(numList(d['temperature_2m_min']), i),
               precipSum: at(numList(d['precipitation_sum']), i), snowSum: at(numList(d['snowfall_sum']), i),
-              windMax: at(numList(d['wind_speed_10m_max']), i), weatherCode: at(numList(d['weather_code']), i).round()),
+              windMax: at(numList(d['wind_speed_10m_max']), i),
+              weatherCode: representativeDayCode(byDay[t] ?? const [], at(numList(d['weather_code']), i).round())),
       ],
     );
   }
@@ -328,9 +337,13 @@ class OpenMeteoService {
     final minSn = opt(mSnAll, mi);
     // minutely_15 değeri o zamandan ÖNCEKİ 15 dakikanın toplamıdır: dilimin başlangıcıyla sakla.
     // Şu anı içeren dilimden başlayarak ~3 saat.
+    final ncIdx = [for (var i = mi + 1; i < math.min(mTimes.length, mi + 13); i++) i];
+    final ncStart = [for (final i in ncIdx) lt(mTimes[i]).subtract(const Duration(minutes: 15))];
+    // Gerçek 15 dakikalık veri yoksa (Türkiye dahil çoğu yer) saatlik tahmin dörde bölünmüştür: dakika iddiası yok.
+    final coarse = !Nowcast.native15(p.lat, p.lon) || !Nowcast.subHourly(ncStart, [for (final i in ncIdx) opt(mPrAll, i) ?? 0]);
     final nowcast = <NowPoint>[
-      for (var i = mi + 1; i < math.min(mTimes.length, mi + 13); i++)
-        NowPoint(lt(mTimes[i]).subtract(const Duration(minutes: 15)), opt(mPrAll, i) ?? 0, opt(mSnAll, i) ?? 0),
+      for (var k = 0; k < ncIdx.length; k++)
+        NowPoint(ncStart[k], opt(mPrAll, ncIdx[k]) ?? 0, opt(mSnAll, ncIdx[k]) ?? 0, coarse: coarse),
     ];
 
     final pressureLevels = <int, Map<String, double>>{
@@ -404,6 +417,8 @@ class OpenMeteoService {
     final dRise = strList(daily['sunrise']);
     final dSet = strList(daily['sunset']);
     final dPp = numList(daily['precipitation_probability_max']);
+    // Günün genel ikonu: saatlik veriden baskın durum (Open-Meteo'nun günlük kodu günün en kötü saatidir)
+    final byDay = hoursByDay(times, code: wcAll, precip: prAll, snow: snAll, cloud: ccAll, prob: probs);
     final mDaily = asMap(mm['daily']);
     final mdIdx = {for (final (k, t) in strList(mDaily['time']).indexed) t: k};
     (double, double) dayBlend(int i) {
@@ -429,7 +444,7 @@ class OpenMeteoService {
           precipSum: at(dPr, i),
           snowSum: at(dSn, i),
           windMax: at(dWm, i),
-          weatherCode: at(dWc, i).round(),
+          weatherCode: representativeDayCode(byDay[dTimes[i]] ?? const [], at(dWc, i).round()),
           sunrise: i < dRise.length && DateTime.tryParse(dRise[i]) != null ? lt(dRise[i]) : null,
           sunset: i < dSet.length && DateTime.tryParse(dSet[i]) != null ? lt(dSet[i]) : null,
           precipProb: opt(dPp, i) ?? double.nan,

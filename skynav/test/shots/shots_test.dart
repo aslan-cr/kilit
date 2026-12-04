@@ -70,9 +70,9 @@ WeatherSnapshot fake({PrecipKind k = PrecipKind.snow, bool day = true, double t 
         precipProb: _hp[(i + 48) % 24] > 0 ? min(95.0, 45 + _hp[(i + 48) % 24] * 40) : 8)],
     daily: [for (var i = 0; i < 7; i++) DayPoint(date: now.add(Duration(days: i)), tMax: t + 3 + i, tMin: t - 5 + i * .5, precipSum: i.isEven ? 3 : 0, snowSum: i.isEven ? 4 : 0, windMax: 9, weatherCode: i.isEven ? 73 : 2, precipProb: i.isEven ? 80 : 10,
         sunrise: DateTime(now.year, now.month, now.day, 7, 48), sunset: DateTime(now.year, now.month, now.day, 17, 19))],
-    // Kar 35 dk sonra başlıyor (15 dakikalık tahmin)
+    // Kar ~1 saat içinde başlıyor (Türkiye'de gerçek 15 dk verisi yok: saatlik tahminden, "1 saat içinde" der)
     nowcast: k == PrecipKind.none ? const [] : [for (var i = 0; i < 12; i++) NowPoint(DateTime(now.year, now.month, now.day, now.hour, now.minute - now.minute % 15).add(Duration(minutes: 15 * i)),
-        i >= 3 && i < 8 ? [.15, .35, .6, .45, .2][i - 3] : 0, i >= 3 && i < 8 ? .3 : 0)],
+        i >= 3 && i < 8 ? [.15, .35, .6, .45, .2][i - 3] : 0, i >= 3 && i < 8 ? .3 : 0, coarse: true)],
     ensembleMembers: 82, ensembleSnowProb: 74, ensembleRainProb: 12, modelTemp24h: const {'ecmwf': -2.4, 'gfs': -1.8, 'icon': -2.9, 'gem': -2.1}, modelPrecip24h: const {'ecmwf': 4.1, 'gfs': 3.2, 'icon': 5.0, 'gem': 3.6},
     aqPm10: 18, mountains: const [Mountain(lat: 40, lon: 41.1, elevation: 3140, distanceKm: 25, bearingDeg: 300, snowDepthM: .8, tempC: -12)],
   );

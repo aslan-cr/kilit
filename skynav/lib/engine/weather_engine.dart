@@ -10,7 +10,8 @@ class WeatherEngine {
   /// [biasCorrection] °C cinsinden öz-denetim düzeltmesi; sıcaklık eşiklerine uygulanır.
   /// Birimler: sıcaklık °C, rüzgar ve hamle m/s, yağış mm, kar cm/sa, görüş m, basınç hPa.
   static Analysis analyze(WeatherSnapshot s, {double biasCorrection = 0}) {
-    final elev = s.place.elevation ?? 0.0;
+    // GPS yüksekliği yoksa tahmin noktasının yüksekliği (yoksa deniz seviyesi sanılıp kar/donma kararları kayar)
+    final elev = s.place.elevation ?? s.gridElevation ?? 0.0;
     final tc = s.temp + biasCorrection;
     final wb = (s.wetBulb ?? wetBulbC(s.temp, s.humidity)) + biasCorrection;
     final t850Raw = s.pressureLevels[850]?['temp'];
@@ -19,6 +20,12 @@ class WeatherEngine {
     final wind = s.windSpeed;
     final gust = s.windGust;
     final wc = s.weatherCode;
+    // Yakın istasyonun şu anki gözlemi (ObsWeather.apply, aynı yükseklikteyse tür dahil): modelin tahminini geçersiz kılar.
+    final ow = s.obsWx;
+    var obsKind = ow != null && ow.precip ? ow.kind : null;
+    // ölçülen sıcaklıkla fiziksel olarak çelişen gözlem türü (yanlış eşleşmiş/uzak istasyon) kullanılmaz
+    if ((obsKind == PrecipKind.snow || obsKind == PrecipKind.lentilSnow) && tc > 5) obsKind = null;
+    if (obsKind == PrecipKind.rain && tc < -3) obsKind = null;
 
     // --- Yağış tipi koşulları ---
     final precipping = s.precip > 0.05 || s.snowfall > 0.05;
@@ -26,8 +33,8 @@ class WeatherEngine {
     final flBelow = fl == null || fl < elev + 300;
     final snowCond = tc <= 0.5 && wb <= 0 && flBelow;
     final mixedCond = (tc > 0.5 && tc <= 2.5) || (wb >= -0.5 && wb <= 1.5);
-    final snowy = precipping && snowCond;
-    final sleetyPrecip = precipping && !snowCond && mixedCond;
+    final snowy = precipping && (obsKind != null ? obsKind == PrecipKind.snow || obsKind == PrecipKind.lentilSnow : snowCond);
+    final sleetyPrecip = precipping && (obsKind != null ? obsKind == PrecipKind.sleet : !snowCond && mixedCond);
 
     final convective = s.cape > 50;
     final t850InRange = t850 != null && t850 >= -10 && t850 <= -3;
@@ -40,7 +47,7 @@ class WeatherEngine {
     // Savrulan kar (yağış olmasa da): kuru kar gerekir (≤ −1 °C), rüzgâr ≥ 9 m/s, kar ya bulunduğun yerde
     // ya da rüzgârın geldiği yöndeki yakın (≤ 30 km) karlı dağda olmalı.
     final upwindSnow = s.mountains.any((m) => (m.snowDepthM ?? 0) > 0.05 && m.distanceKm <= 30 && angleDiff(s.windDir, m.bearingDeg) <= 60);
-    final drift = tc <= -1 && wind >= 9 && ((s.snowDepthM ?? 0) > 0.05 || upwindSnow);
+    final drift = (tc <= -1 && wind >= 9 && ((s.snowDepthM ?? 0) > 0.05 || upwindSnow)) || ((ow?.blowingSnow ?? false) && tc <= 2);
     final blizzardCond = (windy && snowy) || drift;
 
     final windEff = math.max(wind, gust * 0.8);
@@ -69,7 +76,7 @@ class WeatherEngine {
 
     final capeScore = _pct((s.cape - 50) / 450 * 100);
     final t850Score = t850 == null ? 0.0 : _pct(100 - _distOutside(t850, -10, -3) * 25);
-    var lentilProb = lentilCodes && precipping ? 90.0 : 0.0;
+    var lentilProb = (lentilCodes && precipping) || obsKind == PrecipKind.lentilSnow ? 90.0 : 0.0;
     if (precipping && lentilEnv) {
       lentilProb = math.max(lentilProb, 0.5 * capeScore + 0.3 * t850Score + 0.2 * snowProb);
     }
@@ -80,6 +87,8 @@ class WeatherEngine {
       kind = PrecipKind.blizzard;
     } else if (!precipping) {
       kind = PrecipKind.none;
+    } else if (obsKind != null) {
+      kind = obsKind; // istasyonda şu an gözlenen tür
     } else if (lentilKind) {
       kind = PrecipKind.lentilSnow;
     } else if (snowCond) {
@@ -107,7 +116,16 @@ class WeatherEngine {
         0.15 * calmScore +
         0.1 * invScore +
         (s.isDay ? 0 : 5));
-    final fogDensity = _pct(fogProb * (0.6 * visFogScore + 0.4 * spreadScore) / 100);
+    var fogDensity = _pct(fogProb * (0.6 * visFogScore + 0.4 * spreadScore) / 100);
+    var fogP = fogProb;
+    // istasyonda sis gözlendi (aynı yükseklikte): tahmin değil gerçek
+    if (ow != null && ow.fog) {
+      fogP = math.max(fogP, 85);
+      fogDensity = math.max(fogDensity, 70);
+    } else if (ow != null && ow.fogPatches) {
+      fogP = math.max(fogP, 65);
+      fogDensity = math.max(fogDensity, 40);
+    }
 
     // --- Yıldız netliği ---
     double starClarity = 0;
@@ -167,15 +185,24 @@ class WeatherEngine {
     }
     conf -= clampD(biasCorrection.abs() * 5, 0, 15);
 
+    // gözlenen tür ihtimalleri de gerçeğe çeker
+    var snowP = snowProb, sleetP = sleetProb;
+    if (obsKind == PrecipKind.snow) snowP = math.max(snowP, 90);
+    if (obsKind == PrecipKind.sleet) sleetP = math.max(sleetP, 85);
+    if (obsKind == PrecipKind.rain) {
+      snowP = math.min(snowP, 30);
+      sleetP = math.min(sleetP, 40);
+    }
+
     return Analysis(
       kind: kind,
-      snowProb: snowProb,
-      sleetProb: sleetProb,
+      snowProb: snowP,
+      sleetProb: sleetP,
       lentilProb: lentilProb,
       blizzardProb: blizzardProb,
       mountainBonusPct: _pct(mountainBonus),
       blizzardSeverity: severity,
-      fogProb: fogProb,
+      fogProb: fogP,
       fogDensity: fogDensity,
       starClarity: starClarity,
       unevenSnowNote: unevenScore,

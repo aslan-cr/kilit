@@ -384,7 +384,7 @@ Yıldızlar: Yale Parlak Yıldız Kataloğu, 5. baskı (Hoffleit & Warren 1991, 
 
 Yazı tipi: Inter, Rasmus Andersson. Lisans: SIL Open Font License 1.1.
 
-Haritalar ve uydu: OpenStreetMap katkıcıları (ODbL), NASA GIBS (MODIS), RainViewer radar.
+Haritalar ve uydu: OpenStreetMap katkıcıları (ODbL). Canlı uydu görüntüsü: EUMETSAT Meteosat product 2026 (Meteosat MTG GeoColour, EUMETView; CC BY 4.0). Yedek uydu görüntüsü: NASA GIBS / NASA EOSDIS (VIIRS NOAA-20). Radar: RainViewer.
 
 Hava kalitesi: Copernicus Atmosfer İzleme Servisi (CAMS) tahmini, Open-Meteo Air Quality API üzerinden; endeks: Avrupa Hava Kalitesi İndeksi (EEA), sınırlar: DSÖ 2021.
 

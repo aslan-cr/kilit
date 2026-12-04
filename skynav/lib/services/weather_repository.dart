@@ -4,6 +4,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import '../data/models.dart';
 import '../engine/google_blend.dart';
 import '../engine/obs_correction.dart';
+import '../engine/obs_weather.dart';
 import '../engine/validator.dart';
 import '../engine/weather_engine.dart';
 import '../engine/lab_calculators.dart';
@@ -117,11 +118,13 @@ class WeatherController extends ChangeNotifier {
           MetarObs? m;
           try { m = await _metar.nearest(p); } catch (_) {}
           final pre = snap.copyWith(mountains: _mountains, metar: m);
-          final base = ObsCorrection.apply(pre, DateTime.now());
-          // Google Weather (anahtar varsa): 6. kaynak. Önce harmanlanır, sonra istasyon ölçümü uygulanır.
+          // İstasyon gözlemi: ölçülen sıcaklık + şu an gerçekte yağan/görülen (yağış türü, sis, bulut, görüş)
+          WeatherSnapshot observe(WeatherSnapshot x) => ObsWeather.apply(ObsCorrection.apply(x, DateTime.now()), DateTime.now());
+          final base = observe(pre);
+          // Google Weather (anahtar varsa): 6. kaynak. Önce harmanlanır, sonra istasyon gözlemi uygulanır.
           GoogleForecast? g;
           try { g = await GoogleWeather.I.forecast(p).timeout(const Duration(seconds: 15)); } catch (_) {}
-          snap = g == null ? base : ObsCorrection.apply(GoogleBlend.apply(pre, g, DateTime.now()), DateTime.now()).copyWith(widgetBase: base);
+          snap = g == null ? base : observe(GoogleBlend.apply(pre, g, DateTime.now())).copyWith(widgetBase: base);
           Store.cache.put(key, jsonEncode({'t': DateTime.now().millisecondsSinceEpoch}));
           _lastFetch = DateTime.now();
         } catch (_) { offline = true; }

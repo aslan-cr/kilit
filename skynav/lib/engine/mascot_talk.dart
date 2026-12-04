@@ -29,7 +29,7 @@ List<String> mascotLines(WeatherSnapshot s, Analysis a, String name, DateTime no
     out.add(say(nc.snow ? '{n}, kar yağıyor! Kardan adam yapmanın tam zamanı.' : '{n}, yağmur yağıyor, şemsiyesiz çıkma!'));
   } else if (nc.startsIn != null) {
     final m = nc.startsIn!;
-    out.add(say('{n}, ${m < 5 ? 'birazdan' : '$m dakika sonra'} ${nc.snow ? 'kar' : 'yağmur'} başlıyor. ${nc.snow ? 'Atkını' : 'Şemsiyeni'} al!'));
+    out.add(say('{n}, ${Nowcast.when(m, coarse: nc.coarse)} ${nc.snow ? 'kar' : 'yağmur'} ${nc.coarse ? 'başlayabilir' : 'başlıyor'}. ${nc.snow ? 'Atkını' : 'Şemsiyeni'} al!'));
   }
 
   // 2) Uyarılar (en önemlisi)

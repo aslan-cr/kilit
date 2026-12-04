@@ -8,6 +8,7 @@ import '../astro/aircraft_info.dart';
 import '../astro/opensky_service.dart';
 import '../services/weather_repository.dart';
 import 'map_chrome.dart';
+import 'sat_layers.dart';
 import 'theme.dart';
 
 /// Uçak Radarı (tamamen ücretsiz): OpenSky ADS-B anonim verisi. Yalnızca ADS-B yayını yapan uçaklar görünür;
@@ -22,6 +23,7 @@ class _PlaneRadarScreenState extends State<PlaneRadarScreen> {
   final _map = MapController();
   final _trails = TrailStore();
   final _acInfo = AircraftInfoService();
+  final _sat = SatLayerSet();
   Timer? _timer;
   List<Plane> _planes = [];
   String? _err; bool _busy = false;
@@ -34,13 +36,14 @@ class _PlaneRadarScreenState extends State<PlaneRadarScreen> {
     super.initState();
     final p = WeatherController.I.confirmed?.place;
     _center = LatLng(p?.lat ?? 39.0, p?.lon ?? 35.0);
+    _sat.prepare(_center.latitude, _center.longitude).then((_) { if (mounted) setState(() {}); });
     _loadRadar();
     _poll();
     _timer = Timer.periodic(const Duration(seconds: 20), (_) => _poll());
   }
 
   @override
-  void dispose() { _timer?.cancel(); super.dispose(); }
+  void dispose() { _timer?.cancel(); _sat.dispose(); super.dispose(); }
 
   Future<void> _loadRadar() async {
     try {
@@ -76,11 +79,9 @@ class _PlaneRadarScreenState extends State<PlaneRadarScreen> {
             onTap: (_, __) { if (_sel != null) setState(() => _sel = null); },
             onMapEvent: (e) { if (e is MapEventMoveEnd) _poll(); }),
         children: [
-          TileLayer(
-            urlTemplate: _weather
-                ? 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg'
-                : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.skynav.app', maxNativeZoom: _weather ? 9 : 19),
+          // Hava katmanı açıkken: canlı Meteosat uydu görüntüsü (10 dk'da bir) + altında NASA yedeği
+          if (_weather) ..._sat.layers()
+          else TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.skynav.app', maxNativeZoom: 19),
           // RainViewer ücretsiz radar karoları en fazla 7. yakınlaştırma; daha yakında 7'deki karo büyütülür
           // (yoksa sunucu "Zoom Level Not Supported" yazılı resim döndürür)
           if (_weather && _radarUrl != null) Opacity(opacity: .75, child: TileLayer(urlTemplate: _radarUrl!, userAgentPackageName: 'com.skynav.app', maxNativeZoom: 7)),
@@ -104,7 +105,8 @@ class _PlaneRadarScreenState extends State<PlaneRadarScreen> {
             trailing: Pill(severe ? 'Şiddetli hücre' : 'Canlı', color: severe ? kDanger : kGood, icon: severe ? Icons.warning_amber_rounded : Icons.sensors_rounded)),
         if (_err != null) MapNote(Icons.cloud_off_rounded, _err!),
         const SizedBox(height: 6),
-        const Align(alignment: Alignment.centerLeft, child: MapCredit('Veri: OpenSky ADS-B · Uçak tipi: OpenSky / hexdb.io · Hava: RainViewer + NASA GIBS · ADS-B kapatan uçaklar görünmez')),
+        Align(alignment: Alignment.centerLeft, child: MapCredit('Veri: OpenSky ADS-B · Uçak tipi: OpenSky / hexdb.io · '
+            '${_weather ? 'Canlı uydu: ${SatLayers.attribution()} · Radar: RainViewer · ' : '© OpenStreetMap katkıcıları · '}ADS-B kapatan uçaklar görünmez')),
       ])),
       if (sel != null) Positioned(left: 14, right: 14, bottom: 96, child: Glass(radius: 24, padding: const EdgeInsets.fromLTRB(16, 14, 8, 14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [

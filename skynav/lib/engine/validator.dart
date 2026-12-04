@@ -33,7 +33,9 @@ class Validator {
   // 6 yaş termometre ≤ sıcaklık
   static bool _c6(WeatherSnapshot s) => s.wetBulb == null || s.wetBulb! <= s.temp + 0.6;
   // 7 sis ↔ nem/çiy farkı
-  static bool _c7(WeatherSnapshot s, Analysis a) => a.fogProb < 60 || s.humidity > 80 || (s.temp - s.dewPoint) < 3;
+  // (yakın istasyonda sis GÖZLENDİYSE gerçektir: model nemi tutmasa da geçerli)
+  static bool _c7(WeatherSnapshot s, Analysis a) =>
+      a.fogProb < 60 || s.humidity > 80 || (s.temp - s.dewPoint) < 3 || (s.obsWx?.fog ?? false) || (s.obsWx?.fogPatches ?? false);
   // 8 dağ–şehir farkı: yüksek dağ şehirden çok daha sıcak olamaz
   static bool _c8(WeatherSnapshot s) {
     for (final m in s.mountains) {

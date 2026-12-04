@@ -27,8 +27,13 @@ Wx wxFromNow(WeatherSnapshot s, Analysis a) {
     case PrecipKind.lentilSnow: return Wx.lentil;
     case PrecipKind.blizzard: return Wx.blizzard;
     case PrecipKind.sleet: return Wx.sleet;
-    case PrecipKind.rain: return s.cape > 800 ? Wx.thunder : Wx.rain;
+    case PrecipKind.rain:
+      // yakın istasyon şu an yağış gözlüyorsa: gök gürültüsü/çisenti gözlemden (CAPE tahmini yerine)
+      final ow = s.obsWx;
+      if (ow != null && ow.precip) return ow.thunder ? Wx.thunder : ow.drizzle ? Wx.drizzle : Wx.rain;
+      return s.cape > 800 ? Wx.thunder : Wx.rain;
     case PrecipKind.none:
+      if (s.obsWx?.thunder ?? false) return Wx.thunder;
       if (a.fogProb > 60 && a.fogDensity > 50) return Wx.fog;
       if (s.cloudCover > 85) return Wx.overcast;
       if (s.cloudCover > 55) return Wx.cloudy;

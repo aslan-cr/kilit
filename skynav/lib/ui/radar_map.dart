@@ -4,9 +4,10 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import '../services/weather_repository.dart';
+import 'sat_layers.dart';
 import 'theme.dart';
 
-/// RainViewer yağış radarı + gerçek taban harita (OSM) / NASA GIBS uydu görüntüsü. Karolar önbelleklenir; tek kare, hafif.
+/// RainViewer yağış radarı + gerçek taban harita (OSM) / canlı Meteosat uydu görüntüsü (altında NASA yedeği).
 class RadarMapCard extends StatefulWidget {
   const RadarMapCard({super.key});
   @override
@@ -17,6 +18,18 @@ class _RadarMapCardState extends State<RadarMapCard> {
   bool _open = false; bool _sat = false;
   String? _radarUrl;
   String? _err;
+  SatLayerSet? _satSet;
+
+  @override
+  void dispose() { _satSet?.dispose(); super.dispose(); }
+
+  void _showSat(LatLng c) {
+    if (_satSet == null) {
+      final s = _satSet = SatLayerSet();
+      s.prepare(c.latitude, c.longitude).then((_) { if (mounted) setState(() {}); });
+    }
+    setState(() => _sat = true);
+  }
 
   Future<void> _load() async {
     try {
@@ -38,7 +51,7 @@ class _RadarMapCardState extends State<RadarMapCard> {
         const IconBadge(Icons.radar_rounded, size: 46), const SizedBox(width: 14),
         const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Canlı yağış radarı', style: T.h2),
-          Text('RainViewer radarı + NASA uydu görüntüsü', style: T.small),
+          Text('RainViewer radarı + canlı uydu görüntüsü', style: T.small),
         ])),
         FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(82, 46)), onPressed: () { setState(() => _open = true); _load(); }, child: const Text('Aç')),
       ])
@@ -46,26 +59,24 @@ class _RadarMapCardState extends State<RadarMapCard> {
         Row(children: [
           ChoiceChip(label: const Text('Harita'), selected: !_sat, onSelected: (_) => setState(() => _sat = false)),
           const SizedBox(width: 8),
-          ChoiceChip(label: const Text('NASA uydu'), selected: _sat, onSelected: (_) => setState(() => _sat = true)),
+          ChoiceChip(label: const Text('Canlı uydu'), selected: _sat, onSelected: (_) => _showSat(ctr)),
           const Spacer(),
           IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _open = false)),
         ]),
         SizedBox(height: 280, child: ClipRRect(borderRadius: BorderRadius.circular(16), child: FlutterMap(
           options: MapOptions(initialCenter: ctr, initialZoom: 6, maxZoom: 9, minZoom: 2),
           children: [
-            TileLayer(
-              urlTemplate: _sat
-                  ? 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg'
-                  : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.skynav.app', maxNativeZoom: _sat ? 9 : 19,
-            ),
+            if (_sat && _satSet != null) ..._satSet!.layers()
+            else TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', userAgentPackageName: 'com.skynav.app', maxNativeZoom: 19),
             // RainViewer ücretsiz radar karoları en fazla 7. yakınlaştırma (üstü büyütülerek gösterilir)
             if (_radarUrl != null) Opacity(opacity: .7, child: TileLayer(urlTemplate: _radarUrl!, userAgentPackageName: 'com.skynav.app', maxNativeZoom: 7)),
             MarkerLayer(markers: [Marker(point: ctr, width: 22, height: 22, child: const Icon(Icons.circle, color: kAccent, size: 18))]),
           ],
         ))),
         if (_err != null) Text(_err!, style: const TextStyle(fontSize: 12)),
-        const Padding(padding: EdgeInsets.only(top: 8), child: Text('Mavi/yeşil: yağış (RainViewer). Uydu: NASA GIBS (MODIS).', style: T.small)),
+        Padding(padding: const EdgeInsets.only(top: 8), child: Text(_sat
+            ? 'Mavi/yeşil: yağış (RainViewer). Canlı uydu, 10 dakikada bir: ${SatLayers.attribution()}. Gece bulutlar kızılötesiyle görünür.'
+            : 'Mavi/yeşil: yağış (RainViewer). Harita: © OpenStreetMap katkıcıları.', style: T.small)),
       ],
     ]));
   }

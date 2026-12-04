@@ -4,16 +4,21 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_map/flutter_map.dart' show TileCoordinates, WMSTileLayerOptions;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:skynav/data/models.dart';
 import 'package:skynav/engine/google_blend.dart';
+import 'package:skynav/engine/nowcast.dart';
 import 'package:skynav/engine/obs_correction.dart';
+import 'package:skynav/engine/obs_weather.dart';
 import 'package:skynav/engine/validator.dart';
 import 'package:skynav/engine/weather_engine.dart';
 import 'package:skynav/services/google_weather.dart';
 import 'package:skynav/services/metar_service.dart';
 import 'package:skynav/services/open_meteo_service.dart';
+import 'package:skynav/ui/sat_layers.dart';
+import 'package:skynav/ui/wx_glyph.dart';
 
 const live = bool.fromEnvironment('LIVE');
 
@@ -70,7 +75,8 @@ void main() {
       var s = await OpenMeteoService().fetch(p);
       final m = await MetarService().nearest(p).catchError((_) => null);
       final before = s.temp;
-      s = ObsCorrection.apply(s.copyWith(metar: m), now);
+      final modelKind = WeatherEngine.analyze(s).kind;
+      s = ObsWeather.apply(ObsCorrection.apply(s.copyWith(metar: m), now), now);
       final a = WeatherEngine.analyze(s);
       final n = now.toLocal();
       final today = s.daily.where((d) => d.date.year == n.year && d.date.month == n.month && d.date.day == n.day).toList();
@@ -80,11 +86,24 @@ void main() {
       log('modeller: ${s.blendModels} | model-sicaklik(24s ort): ${s.modelTemp24h.map((k, v) => MapEntry(k, f1(v)))}');
       log('simdi: ${f1(s.temp)} (modeller ${f1(before)}) | hissedilen ${f1(s.feelsLike)} | kod ${s.weatherCode} | gunduz ${s.isDay} | tur ${a.kind.name}');
       log('METAR: ${m == null ? 'yok' : '${m.icao} ${f1(m.tempC)}° ${f1(m.distanceKm)} km, yukseklik ${f1(m.elevationM)} m, zaman ${m.obsTime}'} | izgara ${f1(s.gridElevation)} m | duzeltme ${f1(s.obsCorrection)}');
+      if (m != null) {
+        final o = ObsWeather.parse(m.raw);
+        log('  ham: ${m.raw}');
+        log('  gozlem: ${o?.summary ?? 'okunamadi'} | uygulandi ${s.obsWx != null} | model turu ${modelKind.name} -> ${a.kind.name} | ikon ${wxFromNow(s, a).name} | bulut ${f1(s.cloudCover)} | gorus ${f1(s.visibilityM)}');
+        expect(o, isNotNull, reason: 'METAR ayrıştırılabilmeli');
+      }
+      log('nowcast: ${s.nowcast.isEmpty ? '-' : (s.nowcast.first.coarse ? 'saatlikten (kaba)' : 'gercek 15 dk')} | ${Nowcast.of(s.nowcast, now).headline}');
       log('bugun: ${today.isEmpty ? '-' : '${f1(today.first.tMax)} / ${f1(today.first.tMin)} · yagis ihtimali %${f1(today.first.precipProb)}'}');
       final tm = s.daily.where((d) => d.date.isAfter(DateTime(n.year, n.month, n.day))).toList();
       log('Yr (MET Norway): simdi ${f1(yr)} | yarin ${f1(yrMax)} / ${f1(yrMin)}  <->  SkyNav yarin ${tm.isEmpty ? '-' : '${f1(tm.first.tMax)} / ${f1(tm.first.tMin)}'}');
       log('sonraki saatler: ${[for (final h in next) '${h.time.hour.toString().padLeft(2, '0')}h ${f1(h.temp)}° %${f1(h.precipProb)}'].join(' | ')}');
       log('7 gun: ${[for (final d in s.daily.where((d) => !d.date.isBefore(DateTime(n.year, n.month, n.day))).take(7)) '${d.date.day}: ${f1(d.tMax)}/${f1(d.tMin)} %${f1(d.precipProb)}'].join(' | ')}');
+      // günün genel ikonu ↔ Open-Meteo'nun ham günlük kodu (günün en kötü saati)
+      final raw = await http.get(Uri.https('api.open-meteo.com', '/v1/forecast', {
+        'latitude': p.lat.toStringAsFixed(4), 'longitude': p.lon.toStringAsFixed(4), 'daily': 'weather_code', 'timezone': 'auto', 'forecast_days': '7'}));
+      final rawCodes = (((jsonDecode(raw.body) as Map)['daily'] as Map)['weather_code'] as List).map((e) => (e as num).toInt()).toList();
+      final mine = [for (final d in s.daily.where((d) => !d.date.isBefore(DateTime(n.year, n.month, n.day))).take(7)) d.weatherCode];
+      log('gun ikonu (ham -> genel): ${[for (var i = 0; i < mine.length && i < rawCodes.length; i++) '${rawCodes[i]}->${mine[i]} ${wxFromCode(mine[i]).name}'].join(' | ')}');
       // Google Weather (anahtar CI gizli değişkeninden; yoksa atlanır)
       final gw = GoogleWeather.I;
       if (gw.available) {
@@ -116,6 +135,23 @@ void main() {
       expect(ok, isTrue);
     }, skip: !live, timeout: const Timeout(Duration(seconds: 90)));
   }
+
+  test('canlı: uydu katmanları (EUMETSAT canlı + NASA yedeği) siyah değil', () async {
+    final wms = WMSTileLayerOptions(baseUrl: SatLayers.eumBase, layers: const [SatLayers.eumLayer], version: '1.3.0', otherParameters: {'tb': SatLayers.bucket(DateTime.now())});
+    final u = wms.getUrl(const TileCoordinates(77, 49, 7), 256, false);
+    final r = await http.get(Uri.parse(u), headers: {'User-Agent': 'skynav-ci-check/1.0'}).timeout(const Duration(seconds: 40));
+    log('EUMETSAT karo: ${r.statusCode} ${r.headers['content-type']} ${r.bodyBytes.length} bayt');
+    // siyah (veri yok) JPEG karosu ~1,7 KB; dolu karo 10 KB+
+    final day = await SatLayers.gibsDay(37.5753, 36.9228, dark: (b) async => b.length < 3000 ? 1.0 : 0.0);
+    log('NASA yedek gunu: ${SatLayers.ymd(day)} (bugun UTC ${SatLayers.ymd(DateTime.now().toUtc())})');
+    final g = await http.get(Uri.parse(SatLayers.gibsUrl(day).replaceFirst('{z}/{y}/{x}', '7/49/77')));
+    log('NASA karo: ${g.statusCode} ${g.bodyBytes.length} bayt');
+    expect(r.statusCode, 200);
+    expect(r.headers['content-type'], contains('image/png'));
+    expect(r.bodyBytes.length, greaterThan(10000));
+    expect(g.statusCode, 200);
+    expect(g.bodyBytes.length, greaterThan(3000));
+  }, skip: !live, timeout: const Timeout(Duration(seconds: 90)));
 
   test('canlı: kayıtlı veri şimdiye taşınır', () async {
     // gerçek yanıt, 2 saat önce kaydedilmiş gibi: rollForward şimdinin saatine taşımalı

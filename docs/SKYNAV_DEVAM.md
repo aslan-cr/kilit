@@ -303,3 +303,34 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   zaten üçüncü taraflarla (hava servisleri) paylaşılıyor olarak işaretli olmalı.
 - Testler: test/google_weather_test.dart (Google biçiminde örnek yanıt; bozuk biçim, anahtar yok, 429). Canlı test anahtar
   varsa Google'ı da dener.
+
+## 3.8.0+36 — Canlı uydu (simsiyah uydu düzeltmesi), günün genel ikonu, istasyonun şu anki havası
+- SİMSİYAH UYDU (kullanıcı: "uçak ekranında uydu görüntüsü simsiyah"): eski katman NASA GIBS MODIS Terra 'default' zamanıydı.
+  (1) Terra verisi 2 Ara 2026'da kesildi (GIBS zaman aralığı 2026-12-02'de bitiyor); (2) kutup yörüngeli uydunun "bugün"
+  karosu uydu bölgeden geçip işlenene kadar SİYAH (Türkiye için ~UTC 13–15'e kadar); (3) GIBS önbellek başlığı yoksa
+  flutter_map siyah karoyu 7 gün saklar. Deneme Atölyesi .github/workflows/skynav-sat.yml ile gerçek karolar ölçüldü.
+- Yeni: lib/ui/sat_layers.dart. Canlı katman EUMETSAT View WMS 'mtg_fd:rgb_geocolour' (Meteosat MTG 0°, 10 dk'da bir;
+  gündüz gerçek renk, gece kızılötesi bulut + şehir ışıkları → hiç siyah değil). Adrese 10 dk'lık 'tb' parametresi
+  (yeni görüntü = yeni adres), disk önbelleği kapalı, en fazla 6 eşzamanlı bağlantı (sunucu sınırı 8, saniyede 20 istek).
+  Altında yedek: NASA GIBS VIIRS NOAA-20 gerçek renk; bugünün karosu doluysa bugün, değilse dün (z5 karo karanlık ölçümü).
+  RainViewer'ın uydu (kızılötesi) listesi artık BOŞ — kullanılamaz.
+- Lisans: EUMETSAT Veri Politikası (Ocak 2026) Madde 4–5: Meteosat "Advanced Image Products" (RGB, WMS görselleri) "Core"
+  → CC BY 4.0, her türlü kullanım serbest. Atıf (Madde 6.3): "EUMETSAT Meteosat product 2026" (harita üstünde ve
+  Kaynaklar'da). Gizlilik metnine harita karoları (OSM, EUMETSAT, NASA) eklendi.
+- Günün genel ikonu (lib/engine/day_code.dart): Open-Meteo günlük kodu günün EN KÖTÜ saati (gece 1 saat çisenti = yağmurlu gün).
+  Saatlik veriden: anlamlı yağış (≥1 mm, ≥0,5 cm kar ya da ≥0,3 mm ve ihtimal ≥%60) ve ihtimal ≥%35 → baskın tür (gök
+  gürültüsü ≥2 saat ya da tek saatte günün yağışının ≥%30'u); değilse gündüz ≥4 saat sis → sis; değilse gündüz ortalama
+  bulut → 0/1/2/3. fetch ve fetchLite (Yerlerim/kıyas) ikisi de.
+- İstasyonun şu anki havası (lib/engine/obs_weather.dart): METAR ham metninden yağış türü/şiddeti, sağanak, donan yağış,
+  gök gürültüsü, sis/pus, savrulan kar, bulut katmanları, görüş (RE.. yakın geçmiş ve TEMPO/BECMG/RMK sonrası sayılmaz,
+  '//' = otomatik istasyon hava sensörü yok). Uygulama: ≤15 km ve ≤75 dk; yağış varsa şimdiki yağış en az gözlenen şiddet
+  (sağanak yalnızca ≤10 km); tür ve sis yalnızca yükseklik farkı ≤150 m ise; istasyon ≤10 km, ≤40 dk ve yağış YOKSA modelin
+  hafif "yağıyor"u silinir; bulut %70'e kadar gözlemle harmanlanır; görüş gözlemden. WeatherEngine tür/sis/olasılıkları,
+  wxFromNow (gözlem varken CAPE tek başına şimşek çizdirmez) gözlemi kullanır. Uygulamada ve arka plan görevinde.
+- Motor: GPS yüksekliği yoksa tahmin noktasının yüksekliği (gridElevation) kullanılır (önceden 0 m sanılıyordu → yüksek
+  şehirlerde donma seviyesi yüzünden kar yerine yağmur diyebiliyordu).
+- Kısa vadeli yağış (nowcast): gerçek 15 dk verisi yalnızca Orta Avrupa (ICON-D2) ve ABD (HRRR); Türkiye'de Open-Meteo
+  saatlik tahmini dörde böler. NowPoint.coarse; başlıklar "1 saat içinde / 1–2 saat içinde başlayabilir/dinebilir"
+  (maskot, widget, bildirim de). Veriden de denetlenir (saat içi dilimler eşitse kaba).
+- Testler: test/obs_weather_test.dart (gerçekçi METAR metinleri, uygulama kuralları, gün ikonu, kaba nowcast),
+  test/sat_layers_test.dart. Canlı test: ham METAR + gözlem özeti, ham↔genel gün ikonu, uydu karoları.

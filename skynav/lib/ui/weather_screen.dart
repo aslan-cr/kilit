@@ -108,7 +108,7 @@ class WeatherScreen extends StatelessWidget {
     final humidity = HumidityBlock(s: s), uv = UvBlock(uv: s.uv);
     final pressure = PressureBlock(hpa: s.pressure, trend: PressureBlock.trendOf(s.hourly, now), onTap: () => _push(context, TrendScreen(s: s)));
     final moon = MoonBlock(now: now, south: s.place.lat < 0, lat: s.place.lat, lon: s.place.lon, onTap: () => _push(context, MoonDetailScreen(lat: s.place.lat, lon: s.place.lon)));
-    final soil = SoilBlock(s: s), freeze = FreezeBlock(freezeM: s.freezingLevelM, elevation: s.place.elevation);
+    final soil = SoilBlock(s: s), freeze = FreezeBlock(freezeM: s.freezingLevelM, elevation: s.place.elevation ?? s.gridElevation);
     final wetBulb = MiniBento(Plain.t('Yaş termometre', 'Kar eşiği sıcaklığı'), s.wetBulb == null ? '–' : deg1(s.wetBulb!), (s.wetBulb ?? 1) <= 0 ? 'Kar için uygun' : 'Kar için sıcak', dot: kSnow);
     final vis = MiniBento('Görüş', s.visibilityM >= 10000 ? '10+ km' : '${(s.visibilityM / 1000).toStringAsFixed(1)} km', s.visibilityM < 1000 ? 'Sis/pus var, dikkat' : 'Açık', dot: kInkSoft);
     final air = Plain.on
@@ -515,6 +515,8 @@ class _Models extends StatelessWidget {
               ? 'Anlık sıcaklık ${s.obsStation} istasyonunun ölçümüyle uyumlu.'
               : 'Anlık sıcaklık ${s.obsStation} istasyonunun gerçek ölçümüyle düzeltildi (${s.obsCorrection! > 0 ? '+' : '−'}${s.obsCorrection!.abs().toStringAsFixed(1)}°).',
               style: T.small),
+        if (s.obsWx != null && s.obsWx!.summary.isNotEmpty && s.metar != null)
+          Text('${s.metar!.icao} istasyonunda şu an: ${s.obsWx!.summary}. Şimdiki durum bu gözleme göre.', style: T.small),
         const SizedBox(height: 6),
         for (final e in s.modelTemp24h.entries) Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Row(children: [
           SizedBox(width: Plain.on ? 92 : 64, child: Text(Plain.on ? _modelHome(e.key) : _modelShort(e.key), style: T.label.copyWith(color: kInk))),
