@@ -239,13 +239,13 @@ class ObsWeather {
       PrecipKind.snow => o.showers ? (h > 0 ? 86 : 85) : byI(71, 73, 75),
       PrecipKind.lentilSnow => 77,
       PrecipKind.blizzard => 75,
-      PrecipKind.sleet => o.freezing ? (o.drizzle ? (h > 0 ? 57 : 56) : (h > 0 ? 67 : 66)) : byI(66, 67, 67),
+      PrecipKind.sleet => o.freezing ? (o.drizzle ? (h > 0 ? 57 : 56) : (h > 0 ? 67 : 66)) : byI(68, 69, 69),
       PrecipKind.rain => o.drizzle ? byI(51, 53, 55) : o.showers ? byI(80, 81, 82) : byI(61, 63, 65),
       _ => null,
     };
   }
 
-  static bool _isPrecipCode(int c) => (c >= 51 && c <= 67) || (c >= 71 && c <= 77) || (c >= 80 && c <= 86) || c >= 95;
+  static bool _isPrecipCode(int c) => (c >= 51 && c <= 69) || (c >= 71 && c <= 77) || (c >= 80 && c <= 86) || c >= 95;
   static int _cloudCode(double c) => c < 20 ? 0 : c < 45 ? 1 : c < 75 ? 2 : 3;
 
   /// Şu anı içeren 15 dakikalık dilimi gözlemle günceller.

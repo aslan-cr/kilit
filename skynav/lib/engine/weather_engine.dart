@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../astro/astro_math.dart' show moonRaDec, raDecToAltAz;
 import '../data/models.dart';
 import 'formulas.dart';
+import 'snow_phase.dart';
 
 class WeatherEngine {
   /// Anlık görüntüden doğrulanmış karar seti üretir.
@@ -13,10 +14,8 @@ class WeatherEngine {
     // GPS yüksekliği yoksa tahmin noktasının yüksekliği (yoksa deniz seviyesi sanılıp kar/donma kararları kayar)
     final elev = s.place.elevation ?? s.gridElevation ?? 0.0;
     final tc = s.temp + biasCorrection;
-    final wb = (s.wetBulb ?? wetBulbC(s.temp, s.humidity)) + biasCorrection;
     final t850Raw = s.pressureLevels[850]?['temp'];
     final t850 = t850Raw == null ? null : t850Raw + biasCorrection;
-    final fl = s.freezingLevelM;
     final wind = s.windSpeed;
     final gust = s.windGust;
     final wc = s.weatherCode;
@@ -29,10 +28,11 @@ class WeatherEngine {
 
     // --- Yağış tipi koşulları ---
     final precipping = s.precip > 0.05 || s.snowfall > 0.05;
-    // Kar tanesi donma seviyesinin altındaki ~300 m'lik ılık katmanı erimeden geçebilir.
-    final flBelow = fl == null || fl < elev + 300;
-    final snowCond = tc <= 0.5 && wb <= 0 && flBelow;
-    final mixedCond = (tc > 0.5 && tc <= 2.5) || (wb >= -0.5 && wb <= 1.5);
+    // Kar payı: saatlik listeyle AYNI yöntem (yerin sıcaklığı/nemi + modellerin kendi kar payı, SnowPhase);
+    // böylece ana ekran "karla karışık" derken saatlik liste "kar" demez. Sıcaklık ölçümle düzeltilmiş olabilir.
+    final fNow = SnowPhase.fraction(tc, s.humidity, modelRatio: _ratioNow(s));
+    final snowCond = fNow >= SnowPhase.snowFrom;
+    final mixedCond = fNow > SnowPhase.rainBelow;
     final snowy = precipping && (obsKind != null ? obsKind == PrecipKind.snow || obsKind == PrecipKind.lentilSnow : snowCond);
     final sleetyPrecip = precipping && (obsKind != null ? obsKind == PrecipKind.sleet : !snowCond && mixedCond);
 
@@ -59,20 +59,13 @@ class WeatherEngine {
     final blizzardProb = blizzardCond ? _pct(40 + severity * 0.6) : _pct(severity * 0.2);
 
     // --- Kar, karla karışık yağmur, mercimek karı ---
-    final tempScore = _pct((2.5 - tc) / 3 * 100);
-    final wbScore = _pct((1.5 - wb) / 2 * 100);
-    final flScore = fl == null ? 60.0 : _pct((elev - fl + 300) / 600 * 100);
-    final condScore = 0.4 * tempScore + 0.4 * wbScore + 0.2 * flScore;
-
     final mountainBonus = _mountainBonus(s, elev, tc, wind);
 
-    final snowProb = s.ensembleMembers > 0
-        ? _pct(0.7 * condScore + 0.3 * s.ensembleSnowProb + 0.3 * mountainBonus)
-        : _pct(condScore + 0.3 * mountainBonus);
-
-    final tMix = _pct(100 - (tc - 1.5).abs() * 40);
-    final wbMix = _pct(100 - (wb - 0.5).abs() * 50);
-    final sleetProb = _pct((0.5 * tMix + 0.5 * wbMix) * (precipping ? 1.0 : 0.5));
+    // Kar ihtimali: şu an yağıyorsa yağışın kar payı; yağmıyorsa önümüzdeki 24 saatte (yerin yüksekliğinde)
+    // kar yağma ihtimali — soğuk ama açık havada "%64 kar" denmez.
+    final snowProb = precipping ? _pct(100 * fNow + 0.3 * mountainBonus) : _pct(_snowChance24(s) + 0.3 * mountainBonus);
+    // karla karışık: kar payı ortadaysa (%50) en yüksek
+    final sleetProb = _pct(100 * (1 - (2 * fNow - 1).abs()) * (precipping ? 1.0 : 0.5));
 
     final capeScore = _pct((s.cape - 50) / 450 * 100);
     final t850Score = t850 == null ? 0.0 : _pct(100 - _distOutside(t850, -10, -3) * 25);
@@ -211,6 +204,37 @@ class WeatherEngine {
       // Yerel sapma °C cinsinden; yüzde aralığı değil, ±15 °C ile sınırlı.
       localityNote: clampD(mt == null ? 0.0 : mt - s.temp, -15, 15),
     );
+  }
+
+  /// Şimdiye en yakın saatin (≤ 90 dk) modellerin kendi kar payı; yoksa null.
+  static double? _ratioNow(WeatherSnapshot s) {
+    HourPoint? best;
+    var bd = 1 << 30;
+    for (final h in s.hourly) {
+      final d = h.time.difference(s.fetchedAt).inMinutes.abs();
+      if (d < bd) {
+        bd = d;
+        best = h;
+      }
+    }
+    final r = best?.snowRatio;
+    return best != null && bd <= 90 && r != null && r.isFinite ? r : null;
+  }
+
+  /// Önümüzdeki 24 saatte kar yağma ihtimali (%): ensemble üyeleri (yerin yüksekliğinde hesaplanmış); yoksa
+  /// saatlik tahminden (yağış ihtimali × o saatin kar payı, en yüksek saat).
+  static double _snowChance24(WeatherSnapshot s) {
+    if (s.ensembleMembers > 0) return s.ensembleSnowProb;
+    var best = 0.0;
+    final end = s.fetchedAt.add(const Duration(hours: 24));
+    for (final h in s.hourly) {
+      if (h.time.isBefore(s.fetchedAt) || h.time.isAfter(end)) continue;
+      final f = h.snowFrac.isFinite ? h.snowFrac : (h.snowfall > 0 ? 1.0 : 0.0);
+      if (f <= SnowPhase.rainBelow) continue;
+      final pp = h.precipProb.isFinite ? h.precipProb : (h.precip >= .1 ? 100.0 : 0.0);
+      best = math.max(best, pp * f);
+    }
+    return best;
   }
 
   /// "+Dağ Desteği" yüzdesi (0-40). Yüksek dağlarda kar + soğukluk ve

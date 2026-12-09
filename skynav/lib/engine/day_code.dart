@@ -14,7 +14,8 @@ const dayWetMm = 1.0, dayWetSnowCm = .5, dayLightMm = .3;
 ///
 ///  * Anlamlı yağış (≥ 1 mm, ≥ 0,5 cm kar ya da ≥ 0,3 mm ve ihtimal ≥ %60) ve ihtimal ≥ %35 →
 ///    baskın yağış türü (yağış miktarıyla ağırlıklı). Gök gürültüsü en az 2 saat ya da tek saatte günün
-///    yağışının ≥ %30'u (≥ 1 mm) ise gök gürültülü; kar payı ≥ %35 ise kar; donan yağmur payı ≥ %25 ise donan yağmur.
+///    yağışının ≥ %30'u (≥ 1 mm) ise gök gürültülü; donan yağmur payı ≥ %25 ise donan yağmur; kar payı ≥ %35 ise kar;
+///    kar + karla karışık payı ≥ %35 ise karla karışık (68/69).
 ///  * Değilse gündüz (07–19) en az 4 saat sis → sis.
 ///  * Değilse gündüz ortalama bulutluluk → açık (0) / az bulutlu (1) / parçalı (2) / kapalı (3).
 int representativeDayCode(List<HourWx> hs, int fallback) {
@@ -53,6 +54,8 @@ int representativeDayCode(List<HourWx> hs, int fallback) {
         pick = _Fam.freezing;
       } else if (share({_Fam.snow}) >= .35) {
         pick = _Fam.snow;
+      } else if (share({_Fam.snow, _Fam.mixed}) >= .35) {
+        pick = _Fam.mixed;
       } else {
         pick = (weight.entries.where((e) => e.key != _Fam.thunder).toList()..sort((a, b) => b.value.compareTo(a.value)))
                 .firstOrNull?.key ??
@@ -104,11 +107,12 @@ Map<String, List<HourWx>> hoursByDay(List<String> times,
   return out;
 }
 
-enum _Fam { drizzle, rain, freezing, snow, thunder }
+enum _Fam { drizzle, rain, freezing, mixed, snow, thunder }
 
 _Fam? _family(int c) {
   if (c >= 51 && c <= 55) return _Fam.drizzle;
   if (c == 56 || c == 57 || c == 66 || c == 67) return _Fam.freezing;
+  if (c == 68 || c == 69) return _Fam.mixed;
   if ((c >= 61 && c <= 65) || (c >= 80 && c <= 82)) return _Fam.rain;
   if ((c >= 71 && c <= 77) || c == 85 || c == 86) return _Fam.snow;
   if (c >= 95 && c <= 99) return _Fam.thunder;

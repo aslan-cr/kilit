@@ -60,7 +60,11 @@ List<WxAlert> weatherAlerts(WeatherSnapshot s, Analysis a, DateTime now) {
 
   // 6) Diğerleri (eski uyarılar)
   if (a.lentilProb >= 50) out.add(WxAlert('lentil', 'Mercimek karı', 'Mercimek karı ihtimali %${a.lentilProb.round()}!'));
-  if (a.snowProb >= 50 && !out.any((e) => e.key == 'heavySnow')) out.add(WxAlert('snow', 'Kar', 'Kar ihtimali %${a.snowProb.round()}, yağıyor olabilir kanki.'));
+  if (a.snowProb >= 50 && !out.any((e) => e.key == 'heavySnow')) {
+    // yağış yokken kar ihtimali önümüzdeki 24 saat içindir (WeatherEngine)
+    final wetNow = s.precip > .05 || s.snowfall > .05;
+    out.add(WxAlert('snow', 'Kar', wetNow ? 'Kar ihtimali %${a.snowProb.round()}, yağıyor olabilir kanki.' : '24 saat içinde kar ihtimali %${a.snowProb.round()} kanki.'));
+  }
   if (s.temp >= 38) out.add(WxAlert('heat', 'Aşırı sıcak', 'Aşırı sıcak: ${s.temp.round()}°. Gölgede kal, su iç kanki.'));
   return out;
 }

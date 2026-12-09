@@ -127,7 +127,8 @@ void main() {
       final ok = Validator.verify(s, a);
       log('dogrulama: ${ok ? 'GECTI' : 'KALDI'}');
       log('');
-      expect(s.blendModels, 5, reason: 'model isteği çalışmalı');
+      expect(s.blendModels, greaterThanOrEqualTo(5), reason: 'model isteği çalışmalı');
+      expect(s.ensembleMembers, greaterThan(20), reason: 'ensemble isteği çalışmalı');
       expect(next.any((h) => h.precipProb.isFinite), isTrue, reason: 'saatlik yağış ihtimali gelmeli');
       expect(today, isNotEmpty);
       expect(today.first.precipProb.isFinite, isTrue, reason: 'günlük yağış ihtimali gelmeli');
@@ -135,6 +136,48 @@ void main() {
       expect(ok, isTrue);
     }, skip: !live, timeout: const Timeout(Duration(seconds: 90)));
   }
+
+  // Kahramanmaraş kar: yeni yöntem (yerin yüksekliğinde kar/yağmur, çok modelli miktar, ensemble ihtimali)
+  // ile Open-Meteo'nun ham tek model değeri yan yana.
+  const maras = [
+    GeoPoint2(37.5753, 36.9228, name: 'Kahramanmaraş merkez'),
+    GeoPoint2(37.53812, 36.95547, name: 'Havaalanı'),
+    GeoPoint2(37.38648, 36.84742, name: 'Türkoğlu'),
+    GeoPoint2(37.57502, 36.35525, name: 'Andırın'),
+    GeoPoint2(38.20223, 37.1903, name: 'Elbistan'),
+    GeoPoint2(38.24385, 36.91529, name: 'Afşin'),
+    GeoPoint2(38.02131, 36.49456, name: 'Göksun'),
+    GeoPoint2(37.64449, 37.04049, name: 'Yedikuyular'),
+  ];
+  test('canlı: Kahramanmaraş kar (yeni yöntem ↔ ham Open-Meteo)', () async {
+    log('== KAHRAMANMARAS KAR ==');
+    for (final p in maras) {
+      final s = await OpenMeteoService().fetch(p);
+      final raw = await http.get(Uri.https('api.open-meteo.com', '/v1/forecast', {
+        'latitude': p.lat.toStringAsFixed(4), 'longitude': p.lon.toStringAsFixed(4), 'daily': 'snowfall_sum,precipitation_sum,weather_code',
+        'timezone': 'auto', 'forecast_days': '7'}));
+      final rd = (jsonDecode(raw.body) as Map)['daily'] as Map;
+      final rt = (rd['time'] as List).cast<String>();
+      log('-- ${p.name} (${f1(s.gridElevation)} m) modeller ${s.blendModels}, ensemble uye ${s.ensembleMembers}, 24s kar uye %${f1(s.ensembleSnowProb)}');
+      final n = DateTime.now();
+      for (final d in s.daily.where((d) => !d.date.isBefore(DateTime(n.year, n.month, n.day))).take(5)) {
+        final key = '${d.date.year}-${d.date.month.toString().padLeft(2, '0')}-${d.date.day.toString().padLeft(2, '0')}';
+        final k = rt.indexOf(key);
+        final omS = k < 0 ? null : ((rd['snowfall_sum'] as List)[k] as num?)?.toDouble();
+        final omP = k < 0 ? null : ((rd['precipitation_sum'] as List)[k] as num?)?.toDouble();
+        log('  $key: yagis ${f1(d.precipSum)} mm (OM ${f1(omP)}) | kar ${f1(d.snowSum)} cm (OM ${f1(omS)}) | kar ihtimali %${f1(d.snowProb)} '
+            'aralik ${f1(d.snowLo)}-${f1(d.snowHi)} cm | kar cizgisi ${f1(d.snowLevel)} m | ikon ${wxFromCode(d.weatherCode).name} | ${f1(d.tMin)}/${f1(d.tMax)}');
+        final hs = s.hourly.where((h) => h.time.year == d.date.year && h.time.month == d.date.month && h.time.day == d.date.day && h.precip >= .1).toList();
+        if (hs.isNotEmpty) {
+          log('    saatler: ${[for (final h in hs) '${h.time.hour}h ${f1(h.temp)}° ${f1(h.precip)}mm ${h.snowfall > 0 ? '${f1(h.snowfall)}cm ' : ''}'
+              'k%${(h.snowFrac * 100).round()} m%${h.snowRatio.isFinite ? (h.snowRatio * 100).round() : '-'} ${wxFromCode(h.weatherCode).name}'].join(' | ')}');
+        }
+      }
+      expect(s.daily, isNotEmpty);
+      expect(s.hourly.where((h) => h.snowFrac.isFinite), isNotEmpty);
+    }
+    log('');
+  }, skip: !live, timeout: const Timeout(Duration(minutes: 5)));
 
   test('canlı: uydu katmanları (EUMETSAT canlı + NASA yedeği) siyah değil', () async {
     final wms = WMSTileLayerOptions(baseUrl: SatLayers.eumBase, layers: const [SatLayers.eumLayer], version: '1.3.0', otherParameters: {'tb': SatLayers.bucket(DateTime.now())});

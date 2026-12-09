@@ -61,6 +61,7 @@ class DayDetailScreen extends StatelessWidget {
       appBar: AppBar(title: Text(title)),
       body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 40), children: [
         _DayHeader(day: day, hours: hours),
+        if (SnowDayBlock.shows(day)) ...[gap, SnowDayBlock(day: day, hours: hours, s: s)],
         if (hours.length > 2) ...[gap, HourlyBlock(hours: hours, fromNow: false, google: s.googleUsed, onHour: (h) => showHourSheet(context, h))],
         gap,
         BentoRow(height: rowH, left: _PrecipDay(day: day, hours: hours), right: _WindDay(day: day, hours: hours)),
@@ -100,6 +101,86 @@ class _DayHeader extends StatelessWidget {
             if (cloud != null) Flexible(child: Text('bulut %${cloud.round()}', maxLines: 1, overflow: TextOverflow.ellipsis, style: _st(12, FontWeight.w600, kInkSoft))),
           ]),
         ])),
+      ]),
+    );
+  }
+}
+
+/// Gün detayında kar kartı: en az 1 cm kar ihtimali, olası miktar (en az–en çok), saat saat kar / karla karışık /
+/// yağmur zamanları ve kar çizgisi (bulunduğun yüksekliğe göre). Kaynak: modellerin ortak tahmini + ensemble.
+class SnowDayBlock extends StatelessWidget {
+  final DayPoint day; final List<HourPoint> hours; final WeatherSnapshot s;
+  const SnowDayBlock({super.key, required this.day, required this.hours, required this.s});
+
+  static bool shows(DayPoint d) => DailyBlock.snowDay(d) || (d.snowProb.isFinite && d.snowProb >= 15);
+
+  /// Ardışık saat grupları: (tür, ilk saat, son saat). Tek saatlik kısa kesintiler birleştirilmez; en fazla 4 grup.
+  static List<(String, DateTime, DateTime)> segments(List<HourPoint> hs) {
+    String? kind(int c) => (c >= 71 && c <= 77) || c == 85 || c == 86 ? 'Kar' : c == 68 || c == 69 ? 'Karla karışık'
+        : c == 56 || c == 57 || c == 66 || c == 67 ? 'Donan yağmur' : (c >= 51 && c <= 65) || (c >= 80 && c <= 82) || c >= 95 ? 'Yağmur' : null;
+    final out = <(String, DateTime, DateTime)>[];
+    for (final h in hs) {
+      final k = kind(h.weatherCode);
+      if (k == null) continue;
+      if (out.isNotEmpty && out.last.$1 == k && h.time.difference(out.last.$3).inMinutes <= 60) {
+        out[out.length - 1] = (k, out.last.$2, h.time);
+      } else {
+        out.add((k, h.time, h.time));
+      }
+    }
+    return out.length <= 4 ? out : out.sublist(0, 4);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    String hh(DateTime t) => '${t.toLocal().hour.toString().padLeft(2, '0')}:00';
+    final segs = segments(hours);
+    final range = DailyBlock.snowRange(day);
+    final elev = s.gridElevation;
+    final lvl = day.snowLevel;
+    String? line;
+    if (lvl.isFinite && elev != null) {
+      final l50 = (lvl / 50).round() * 50;
+      line = lvl <= elev - 100
+          ? 'Kar çizgisi ~${max(0, l50)} m: bulunduğun yer (${elev.round()} m) üstünde kalıyor, yağış kar.'
+          : lvl >= elev + 100
+              ? 'Kar çizgisi ~$l50 m: bulunduğun yerde (${elev.round()} m) yağmur ya da karla karışık, ~$l50 m üstünde kar.'
+              : 'Kar çizgisi tam bulunduğun yükseklikte (~${elev.round()} m): karla karışık, biraz yukarıda kar.';
+    }
+    final src = [if (s.blendModels >= 2) '${s.blendModels} modelin ortak tahmini', if (s.ensembleMembers > 0) '${s.ensembleMembers} olası gidişat'].join(' ve ');
+    return Bento(
+      padding: const EdgeInsets.all(18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        BlockHead('Kar', dot: kSnow),
+        const SizedBox(height: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(day.snowProb.isFinite ? '%${day.snowProb.round()}' : '–', style: _st(30, FontWeight.w800, kInk, ls: -.8)),
+            Text('en az 1 cm kar ihtimali', style: _st(12, FontWeight.w600, kInkSoft)),
+          ])),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                child: Text(range.isEmpty ? '< 1 cm' : range, style: _st(30, FontWeight.w800, kInk, ls: -.8))),
+            Text('olası kar (en az–en çok)', style: _st(12, FontWeight.w600, kInkSoft)),
+          ])),
+        ]),
+        if (segs.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final g in segs)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: g.$1 == 'Kar' ? kBentoBlue : kIce, borderRadius: BorderRadius.circular(10)),
+                child: Text('${g.$1} ${hh(g.$2)}${g.$3 == g.$2 ? '' : '–${hh(g.$3)}'}', style: _st(12.5, FontWeight.w700, kInk)),
+              ),
+          ]),
+        ],
+        if (line != null) ...[const SizedBox(height: 12), Text(line, style: _st(13, FontWeight.w600, kInk, h: 1.3))],
+        if (src.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('$src; kar mı yağmur mu, bulunduğun yüksekliğe göre hesaplandı.', style: _st(11.5, FontWeight.w500, kInkFaint, h: 1.3)),
+        ],
       ]),
     );
   }

@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import '../data/models.dart';
 import '../engine/day_code.dart';
 import '../engine/nowcast.dart';
+import '../engine/snow_phase.dart';
 import 'package:path_provider/path_provider.dart';
 import 'api_client.dart';
 
@@ -58,7 +59,7 @@ class OpenMeteoService {
       _ensembleSafe(p),
       _airSafe(p),
     ]);
-    final snap = _build(p, asMap(res[0]), asMap(res[1]), res[2] as _Ensemble, res[3] as _Air);
+    final snap = _build(p, asMap(res[0]), asMap(res[1]), res[2] as EnsembleSummary, res[3] as _Air);
     // Son ham yanıt dosyaya: uygulama açılışta beklemeden gösterir (arka plan görevi de yazar; Hive değil)
     if (save) await _saveLast(p, res);
     return snap;
@@ -69,10 +70,11 @@ class OpenMeteoService {
 
   static Future<void> _saveLast(GeoPoint2 p, List<Object?> res) async {
     try {
-      final e = res[2] as _Ensemble, a = res[3] as _Air;
+      final e = res[2] as EnsembleSummary, a = res[3] as _Air;
       final body = jsonEncode({
         'v': 1, 't': DateTime.now().millisecondsSinceEpoch, 'p': p.toJson(), 'f': res[0], 'mm': res[1],
-        'ens': [e.members, e.snowProb, e.rainProb], 'air': [a.pm10, a.pm25, a.dust],
+        'ens': [e.members, e.snowProb, e.rainProb], 'ensd': {for (final d in e.days.entries) d.key: [d.value.prob, d.value.lo, d.value.hi, d.value.mid]},
+        'air': [a.pm10, a.pm25, a.dust],
       });
       final f = await _lastFile();
       final tmp = File('${f.path}.tmp');
@@ -92,9 +94,15 @@ class OpenMeteoService {
       final age = DateTime.now().difference(t);
       if (age.isNegative || age > maxAge) return null;
       final e = j['ens'] as List, a = j['air'] as List;
+      final ed = asMap(j['ensd']);
       final snap = OpenMeteoService()._build(
         GeoPoint2.fromJson((j['p'] as Map).cast<String, dynamic>()), rollForward(asMap(j['f']), DateTime.now()), asMap(j['mm']),
-        _Ensemble(members: (e[0] as num).toInt(), snowProb: (e[1] as num).toDouble(), rainProb: (e[2] as num).toDouble()),
+        EnsembleSummary(members: (e[0] as num).toInt(), snowProb: (e[1] as num).toDouble(), rainProb: (e[2] as num).toDouble(), days: {
+          for (final d in ed.entries)
+            if (d.value is List && (d.value as List).length >= 4)
+              d.key: EnsDay(prob: toD((d.value as List)[0]) ?? 0, lo: toD((d.value as List)[1]) ?? 0, hi: toD((d.value as List)[2]) ?? 0,
+                  mid: toD((d.value as List)[3]) ?? 0),
+        }),
         _Air(pm10: (a[0] as num).toDouble(), pm25: (a[1] as num).toDouble(), dust: (a[2] as num).toDouble()),
         fetchedAt: t,
       );
@@ -161,14 +169,15 @@ class OpenMeteoService {
   }
 
   /// Hafif istek: yalnızca anlık durum ve bugünün en yüksek/en düşüğü (Yerlerim kartları).
+  /// Kar/yağmur ayrımı ana ekranla aynı yöntemle (yerin yüksekliğinde; burada tek model, modelin kendi kar payıyla).
   Future<PlaceNow> fetchLite(GeoPoint2 p) async {
     final j = asMap(await getJson(_client, Uri.https('api.open-meteo.com', '/v1/forecast', {
       'latitude': coord(p.lat),
       'longitude': coord(p.lon),
       'current': 'temperature_2m,weather_code,is_day,wind_speed_10m,precipitation,cloud_cover',
       'daily': 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,snowfall_sum,wind_speed_10m_max',
-      // günün genel ikonu için (günlük kod günün en kötü saatidir)
-      'hourly': 'weather_code,precipitation,snowfall,cloud_cover,precipitation_probability',
+      // günün genel ikonu için (günlük kod günün en kötü saatidir) ve yerin yüksekliğinde kar/yağmur için
+      'hourly': 'weather_code,precipitation,snowfall,cloud_cover,precipitation_probability,temperature_2m,relative_humidity_2m',
       'forecast_days': '7',
       'wind_speed_unit': 'ms',
       'timezone': 'auto',
@@ -176,8 +185,29 @@ class OpenMeteoService {
     final cur = asMap(j['current']);
     final d = asMap(j['daily']);
     final hj = asMap(j['hourly']);
-    final byDay = hoursByDay(strList(hj['time']), code: numList(hj['weather_code']), precip: numList(hj['precipitation']),
-        snow: numList(hj['snowfall']), cloud: numList(hj['cloud_cover']),
+    final times = strList(hj['time']);
+    final hPr = numList(hj['precipitation']), hSn = numList(hj['snowfall']), hWc = numList(hj['weather_code']);
+    final hCc = numList(hj['cloud_cover']), hT = numList(hj['temperature_2m']), hRh = numList(hj['relative_humidity_2m']);
+    final snow = <double?>[], codes = <double?>[];
+    final daySnow = <String, double>{}, dayN = <String, int>{};
+    for (var i = 0; i < times.length; i++) {
+      final t = opt(hT, i), pr = opt(hPr, i) ?? 0;
+      if (t == null) {
+        snow.add(opt(hSn, i));
+        codes.add(opt(hWc, i));
+        continue;
+      }
+      final f = SnowPhase.fraction(t, opt(hRh, i) ?? 90, modelRatio: _ratio3(hPr, hSn, i));
+      final cm = SnowPhase.snowCm(pr, f, t);
+      snow.add(cm);
+      codes.add(SnowPhase.hourCode(base: (opt(hWc, i) ?? 0).round(), precip: pr, snow: cm, frac: f, cloud: opt(hCc, i) ?? double.nan).toDouble());
+      if (times[i].length >= 10) {
+        final k = times[i].substring(0, 10);
+        daySnow[k] = (daySnow[k] ?? 0) + cm;
+        dayN[k] = (dayN[k] ?? 0) + 1;
+      }
+    }
+    final byDay = hoursByDay(times, code: codes, precip: hPr, snow: snow, cloud: hCc,
         prob: [for (final v in numList(hj['precipitation_probability'])) v ?? double.nan]);
     final temp = toD(cur['temperature_2m']) ?? (throw const FormatException('Open-Meteo: current.temperature_2m yok'));
     return PlaceNow(
@@ -189,7 +219,8 @@ class OpenMeteoService {
       days: [
         for (final (i, t) in strList(d['time']).indexed)
           DayPoint(date: DateTime.parse(t), tMax: at(numList(d['temperature_2m_max']), i), tMin: at(numList(d['temperature_2m_min']), i),
-              precipSum: at(numList(d['precipitation_sum']), i), snowSum: at(numList(d['snowfall_sum']), i),
+              precipSum: at(numList(d['precipitation_sum']), i),
+              snowSum: (dayN[t] ?? 0) >= 12 ? daySnow[t]! : at(numList(d['snowfall_sum']), i),
               windMax: at(numList(d['wind_speed_10m_max']), i),
               weatherCode: representativeDayCode(byDay[t] ?? const [], at(numList(d['weather_code']), i).round())),
       ],
@@ -214,19 +245,19 @@ class OpenMeteoService {
         'latitude': coord(p.lat),
         'longitude': coord(p.lon),
         'models': _compareModels.join(','),
-        'hourly': 'temperature_2m,precipitation',
+        'hourly': 'temperature_2m,relative_humidity_2m,precipitation,snowfall',
         'daily': 'temperature_2m_max,temperature_2m_min',
         'past_days': '1',
         'timezone': 'auto',
       });
 
-  // Ensemble zamanları GMT; "şimdi" de UTC olarak alınır (forecast'a bağımlı değil).
+  // Ensemble saatleri yerin yerel saatiyle (günlük kar ihtimali yerel güne göre).
   Uri _ensembleUri(GeoPoint2 p) => Uri.https('ensemble-api.open-meteo.com', '/v1/ensemble', {
         'latitude': coord(p.lat),
         'longitude': coord(p.lon),
         'models': _ensembleModels,
-        'hourly': 'snowfall,rain',
-        'timezone': 'GMT',
+        'hourly': 'temperature_2m,relative_humidity_2m,precipitation,snowfall',
+        'timezone': 'auto',
       });
 
   Uri _airUri(GeoPoint2 p) => Uri.https('air-quality-api.open-meteo.com', '/v1/air-quality', {
@@ -237,21 +268,88 @@ class OpenMeteoService {
 
   // ---------------------------------------------------------- yardımcı çağrılar
 
-  Future<_Ensemble> _ensembleSafe(GeoPoint2 p) async {
+  Future<EnsembleSummary> _ensembleSafe(GeoPoint2 p) async {
     try {
-      final hourly = asMap(asMap(await getJson(_client, _ensembleUri(p)))['hourly']);
-      final i = idxAtOrBefore(strList(hourly['time']), utcHourIso());
-      final snow = _memberSeries(hourly, 'snowfall');
-      final rain = _memberSeries(hourly, 'rain');
-      final n = snow.length;
-      return _Ensemble(
-        members: n,
-        snowProb: _pct(_hits(snow, i), n),
-        rainProb: _pct(_hits(rain, i), rain.length),
-      );
+      return summarizeEnsemble(asMap(await getJson(_client, _ensembleUri(p))), DateTime.now());
     } catch (_) {
-      return const _Ensemble(members: 0, snowProb: 0, rainProb: 0);
+      return const EnsembleSummary(members: 0, snowProb: 0, rainProb: 0);
     }
+  }
+
+  /// Ensemble üyelerinden (≈120 olası hava gidişatı) kar: her üyenin her saatine yerin yüksekliğinde kar payı ve
+  /// sıcaklığa bağlı kar oranı uygulanır (ana tahminle aynı yöntem). Sonraki 24 saatte kar/yağmur gören üye yüzdesi
+  /// ve gün gün: en az 1 cm kar ihtimali ile kar miktarının %10 / %50 / %90 değerleri.
+  @visibleForTesting
+  static EnsembleSummary summarizeEnsemble(Map<String, dynamic> j, DateTime now) {
+    final hourly = asMap(j['hourly']);
+    final times = strList(hourly['time']);
+    if (times.isEmpty) return const EnsembleSummary(members: 0, snowProb: 0, rainProb: 0);
+    final off = toD(j['utc_offset_seconds']) ?? 0;
+    final l = now.toUtc().add(Duration(seconds: off.round()));
+    String two(int v) => v.toString().padLeft(2, '0');
+    final i0 = idxAtOrBefore(times, '${l.year.toString().padLeft(4, '0')}-${two(l.month)}-${two(l.day)}T${two(l.hour)}:00');
+    final dayOf = [for (final t in times) t.length >= 10 ? t.substring(0, 10) : ''];
+    final perDay = <String, List<double>>{};
+    var members = 0, snowHits = 0, rainHits = 0;
+    for (final e in hourly.entries) {
+      // "precipitation", "precipitation_member01", "precipitation_member01_ncep_gefs025" …: her biri bir üye
+      if (!e.key.startsWith('precipitation')) continue;
+      final sfx = e.key.substring('precipitation'.length);
+      final pr = numList(e.value);
+      final t = numList(hourly['temperature_2m$sfx']);
+      if (!pr.any((v) => v != null) || !t.any((v) => v != null)) continue;
+      final rh = numList(hourly['relative_humidity_2m$sfx']), sn = numList(hourly['snowfall$sfx']);
+      members++;
+      final day = <String, double>{}, hours = <String, int>{};
+      var snow24 = 0.0, rain24 = 0.0;
+      for (var i = 0; i < times.length; i++) {
+        final pi = opt(pr, i), ti = opt(t, i);
+        if (pi == null || ti == null) continue;
+        hours[dayOf[i]] = (hours[dayOf[i]] ?? 0) + 1;
+        if (pi <= 0) continue;
+        final f = SnowPhase.fraction(ti, opt(rh, i) ?? 90, modelRatio: _ratio3(pr, sn, i));
+        final cm = SnowPhase.snowCm(pi, f, ti);
+        day[dayOf[i]] = (day[dayOf[i]] ?? 0) + cm;
+        if (i >= i0 && i < i0 + 24) {
+          snow24 += cm;
+          rain24 += pi * (1 - f);
+        }
+      }
+      if (snow24 >= .1) snowHits++;
+      if (rain24 >= .1) rainHits++;
+      for (final h in hours.entries) {
+        if (h.value >= 20) (perDay[h.key] ??= []).add(day[h.key] ?? 0);
+      }
+    }
+    if (members == 0) return const EnsembleSummary(members: 0, snowProb: 0, rainProb: 0);
+    double q(List<double> a, double x) => a[math.min(a.length - 1, (x * (a.length - 1)).round())];
+    return EnsembleSummary(
+      members: members,
+      snowProb: snowHits * 100.0 / members,
+      rainProb: rainHits * 100.0 / members,
+      days: {
+        for (final d in perDay.entries)
+          if (d.value.length >= 5)
+            d.key: (() {
+              final a = d.value..sort();
+              return EnsDay(prob: a.where((v) => v >= 1).length * 100.0 / a.length, lo: q(a, .1), mid: q(a, .5), hi: q(a, .9));
+            })(),
+      },
+    );
+  }
+
+  /// Modelin kendi kar payı (kar suyu / yağış), 3 saatlik pencerede; yağış yoksa null.
+  static double? _ratio3(List<double?> pr, List<double?> sn, int i) {
+    var p3 = 0.0, s3 = 0.0;
+    var any = false;
+    for (var k = i - 1; k <= i + 1; k++) {
+      final p = opt(pr, k), sv = opt(sn, k);
+      if (p == null || sv == null) continue;
+      p3 += p;
+      s3 += sv;
+      any = true;
+    }
+    return any && p3 >= .1 ? math.min(1.0, s3 / SnowPhase.omCmPerMm / p3) : null;
   }
 
   /// Model kıyas/ortak tahmin verisi; alınamazsa boş (tek modelle devam edilir, uygulama durmaz).
@@ -272,27 +370,10 @@ class OpenMeteoService {
     }
   }
 
-  /// "snowfall_member01" gibi üye serileri (kontrol üyesi dahil değil).
-  Map<String, List<double?>> _memberSeries(Map<String, dynamic> hourly, String prefix) => {
-        for (final e in hourly.entries)
-          if (e.key.startsWith(prefix) && e.key.contains('member')) e.key: numList(e.value),
-      };
-
-  /// Sonraki 24 saatte toplam > 0 olan üye sayısı.
-  int _hits(Map<String, List<double?>> members, int i) {
-    var n = 0;
-    for (final s in members.values) {
-      if (sumOf(window(s, i, 24)) > 0) n++;
-    }
-    return n;
-  }
-
-  double _pct(int hits, int total) => total == 0 ? 0.0 : hits * 100.0 / total;
-
   // ------------------------------------------------------------- snapshot
 
   WeatherSnapshot _build(GeoPoint2 p, Map<String, dynamic> f, Map<String, dynamic> mm,
-      _Ensemble ens, _Air air, {DateTime? fetchedAt}) {
+      EnsembleSummary ens, _Air air, {DateTime? fetchedAt}) {
     final cur = asMap(f['current']);
     final nowIso = strOf(cur['time']);
     final temp = toD(cur['temperature_2m']) ??
@@ -332,19 +413,13 @@ class OpenMeteoService {
     final mi = idxAtOrBefore(strList(minutely['time']), nowIso);
     final mTimes = strList(minutely['time']);
     final mPrAll = numList(minutely['precipitation']);
-    final mSnAll = numList(minutely['snowfall']);
     final minPr = opt(mPrAll, mi);
-    final minSn = opt(mSnAll, mi);
     // minutely_15 değeri o zamandan ÖNCEKİ 15 dakikanın toplamıdır: dilimin başlangıcıyla sakla.
     // Şu anı içeren dilimden başlayarak ~3 saat.
     final ncIdx = [for (var i = mi + 1; i < math.min(mTimes.length, mi + 13); i++) i];
     final ncStart = [for (final i in ncIdx) lt(mTimes[i]).subtract(const Duration(minutes: 15))];
     // Gerçek 15 dakikalık veri yoksa (Türkiye dahil çoğu yer) saatlik tahmin dörde bölünmüştür: dakika iddiası yok.
     final coarse = !Nowcast.native15(p.lat, p.lon) || !Nowcast.subHourly(ncStart, [for (final i in ncIdx) opt(mPrAll, i) ?? 0]);
-    final nowcast = <NowPoint>[
-      for (var k = 0; k < ncIdx.length; k++)
-        NowPoint(ncStart[k], opt(mPrAll, ncIdx[k]) ?? 0, opt(mSnAll, ncIdx[k]) ?? 0, coarse: coarse),
-    ];
 
     final pressureLevels = <int, Map<String, double>>{
       for (final lv in _pressureLevels)
@@ -356,53 +431,103 @@ class OpenMeteoService {
         },
     };
 
-    // ── Çok modelli ortak tahmin (sıcaklık) ve yağış ihtimali ──
+    // ── Çok modelli ortak tahmin: sıcaklık, nem, yağış; kar payı yerin GERÇEK yüksekliğinde ──
+    // Her saat: 'best' (Open-Meteo'nun bölgeye en uygun seçimi) + kıyas modelleri ağırlıklı ortalanır. Kar payı,
+    // yerin yüksekliğine indirgenmiş ortak sıcaklık/nem ve modellerin kendi kar/yağmur ayrımından (SnowPhase);
+    // santim, sıcaklığa bağlı kar oranıyla. Saat kodu (kar / karla karışık / yağmur) da buna göre yeniden kurulur.
     final ppAll = h('precipitation_probability');
     final mHourly = asMap(mm['hourly']);
     final mTimes2 = strList(mHourly['time']);
     final mIdx = {for (var k = 0; k < mTimes2.length; k++) mTimes2[k]: k};
-    final mT = {for (final m in _compareModels) m: numList(mHourly['temperature_2m_$m'])};
-    final mP = {for (final m in _compareModels) m: numList(mHourly['precipitation_$m'])};
-    final blendT = <double?>[], probs = <double>[];
+    List<double?> aligned(String v, String m) {
+      final src = numList(mHourly['${v}_$m']);
+      return [for (final t in times) mIdx[t] == null ? null : opt(src, mIdx[t]!)];
+    }
+    final srcT = {'best': tAll, for (final m in _compareModels) m: aligned('temperature_2m', m)};
+    final srcRh = {'best': rhAll, for (final m in _compareModels) m: aligned('relative_humidity_2m', m)};
+    final srcP = {'best': prAll, for (final m in _compareModels) m: aligned('precipitation', m)};
+    final srcS = {'best': snAll, for (final m in _compareModels) m: aligned('snowfall', m)};
+    final elevDem = toD(f['elevation']) ?? p.elevation;
+    final n = times.length;
+    final dayOf = [for (final t in times) t.length >= 10 ? t.substring(0, 10) : ''];
+    final blendT = List<double?>.filled(n, null), blendRh = List<double>.filled(n, double.nan);
+    final hP = List<double>.filled(n, 0), hS = List<double>.filled(n, 0);
+    final hF = List<double>.filled(n, double.nan), hR = List<double>.filled(n, double.nan);
+    final hCode = List<int>.filled(n, 0), probs = <double>[];
+    // kaynak başına günlük kar (cm) ve veri saati: modellerin kendi arasındaki uyum (kar ihtimaline katılır)
+    final srcDaySnow = <String, Map<String, double>>{}, srcDayHours = <String, Map<String, int>>{};
     var blendN = 0;
-    for (var i = 0; i < times.length; i++) {
-      final k = mIdx[times[i]];
-      final base = opt(tAll, i);
-      final vals = <String, double>{if (base != null) 'best': base};
-      final wet = <String, double>{if (opt(prAll, i) != null) 'best': opt(prAll, i)!};
-      if (k != null) {
-        for (final m in _compareModels) {
-          final v = opt(mT[m]!, k);
-          if (v != null) vals[m] = v;
-          final pr = opt(mP[m]!, k);
-          if (pr != null) wet[m] = pr;
+    for (var i = 0; i < n; i++) {
+      final tv = <String, double>{}, rv = <String, double>{}, pv = <String, double>{}, ratio = <String, double>{};
+      for (final src in srcT.keys) {
+        final t = opt(srcT[src]!, i), r = opt(srcRh[src]!, i), pr = opt(srcP[src]!, i);
+        final q = _ratio3(srcP[src]!, srcS[src]!, i);
+        if (t != null) tv[src] = t;
+        if (r != null) rv[src] = r;
+        if (pr != null) pv[src] = pr;
+        if (q != null) ratio[src] = q;
+        if (t != null && pr != null) {
+          final hrs = srcDayHours[src] ??= {};
+          hrs[dayOf[i]] = (hrs[dayOf[i]] ?? 0) + 1;
+          final cm = SnowPhase.snowCm(pr, SnowPhase.fraction(t, r ?? 90, modelRatio: q), t);
+          if (cm > 0) (srcDaySnow[src] ??= {}).update(dayOf[i], (v) => v + cm, ifAbsent: () => cm);
         }
       }
-      blendT.add(vals.length >= 2 ? weightedMean(vals) : base);
-      if (i == hi) blendN = vals.length;
+      final base = opt(tAll, i);
+      final t = tv.length >= 2 ? weightedMean(tv) : base;
+      blendT[i] = t;
+      if (i == hi) blendN = tv.length;
+      final rh = rv.length >= 2 ? weightedMean(rv) : (opt(rhAll, i) ?? double.nan);
+      blendRh[i] = rh;
+      final pr = pv.length >= 2 ? weightedMean(pv) : (opt(prAll, i) ?? 0.0);
+      hP[i] = pr;
+      final r = ratio.isEmpty ? null : weightedMean(ratio);
+      hR[i] = r ?? double.nan;
+      final tt = t ?? double.nan;
+      final fr = SnowPhase.fraction(tt, rh, modelRatio: r);
+      hF[i] = fr;
+      hS[i] = SnowPhase.snowCm(pr, fr, tt);
+      // yağış ikonu için çoğunluk: kaynakların (ağırlıkça) ≥ %40'ı yağış görmeli ya da ortalama ≥ 0,3 mm;
+      // tek modelin ıslak saati ortalamada "0,1 mm" yapıp her saate yağmur ikonu koymasın (miktar yine toplamlara girer)
+      final share = pv.length >= 2 ? weightedMean({for (final e in pv.entries) e.key: e.value >= .1 ? 1.0 : 0.0}) : (pr >= .1 ? 1.0 : 0.0);
+      final wetHour = pr >= .1 && (share >= .4 || pr >= .3);
+      hCode[i] = SnowPhase.hourCode(base: at(wcAll, i).round(), precip: wetHour ? pr : 0, snow: hS[i], frac: fr, cloud: opt(ccAll, i) ?? double.nan);
       final pp = opt(ppAll, i);
-      probs.add(pp ?? (wet.length >= 3 ? 100 * weightedMean({for (final e in wet.entries) e.key: e.value >= .1 ? 1.0 : 0.0}) : double.nan));
+      probs.add(pp ?? (pv.length >= 3 ? 100 * share : double.nan));
     }
+    double hum(int i) => blendRh[i].isFinite ? blendRh[i] : at(rhAll, i);
+
+    // 15 dakikalık yağış: miktar modelin, kar/yağmur ayrımı o saatin ortak kar payıyla (saatlik listeyle tutarlı)
+    final nowcast = <NowPoint>[
+      for (var k = 0; k < ncIdx.length; k++)
+        (() {
+          final pr = opt(mPrAll, ncIdx[k]) ?? 0;
+          final j = idxAtOrBefore(times, mTimes[ncIdx[k]]);
+          return NowPoint(ncStart[k], pr, j < n ? SnowPhase.snowCm(pr, hF[j], blendT[j] ?? double.nan) : 0, coarse: coarse);
+        })(),
+    ];
 
     final hours = <HourPoint>[
-      for (var i = 0; i < times.length; i++)
+      for (var i = 0; i < n; i++)
         HourPoint(
           time: lt(times[i]),
           temp: blendT[i] ?? at(tAll, i),
-          precip: at(prAll, i),
-          snowfall: at(snAll, i),
+          precip: hP[i],
+          snowfall: hS[i],
           windSpeed: at(wsAll, i),
           windDir: at(wdAll, i),
           cloud: at(ccAll, i),
-          humidity: at(rhAll, i),
-          dewPoint: _dewPoint(blendT[i] ?? at(tAll, i), at(rhAll, i)),
-          weatherCode: at(wcAll, i).round(),
+          humidity: hum(i),
+          dewPoint: _dewPoint(blendT[i] ?? at(tAll, i), hum(i)),
+          weatherCode: hCode[i],
           precipProb: probs[i],
           pressure: opt(pmAll, i) ?? double.nan,
           uv: opt(uvAll, i) ?? double.nan,
           gust: opt(wgAll, i) ?? double.nan,
           surface: opt(soil0All, i) ?? double.nan,
           soil6: opt(soil6All, i) ?? double.nan,
+          snowFrac: hF[i],
+          snowRatio: hR[i],
         ),
     ];
 
@@ -418,7 +543,21 @@ class OpenMeteoService {
     final dSet = strList(daily['sunset']);
     final dPp = numList(daily['precipitation_probability_max']);
     // Günün genel ikonu: saatlik veriden baskın durum (Open-Meteo'nun günlük kodu günün en kötü saatidir)
-    final byDay = hoursByDay(times, code: wcAll, precip: prAll, snow: snAll, cloud: ccAll, prob: probs);
+    final byDay = hoursByDay(times, code: [for (final c in hCode) c.toDouble()], precip: hP, snow: hS, cloud: ccAll, prob: probs);
+    // Günlük toplamlar saatlik ortak tahminden; kar çizgisi yağışla ağırlıklı
+    final dayP = <String, double>{}, dayS = <String, double>{}, dayN = <String, int>{};
+    final lvlW = <String, double>{}, lvlS = <String, double>{};
+    for (var i = 0; i < n; i++) {
+      final d = dayOf[i];
+      dayN[d] = (dayN[d] ?? 0) + 1;
+      dayP[d] = (dayP[d] ?? 0) + hP[i];
+      dayS[d] = (dayS[d] ?? 0) + hS[i];
+      final t = blendT[i];
+      if (hP[i] >= .1 && t != null && blendRh[i].isFinite && elevDem != null) {
+        lvlW[d] = (lvlW[d] ?? 0) + hP[i];
+        lvlS[d] = (lvlS[d] ?? 0) + hP[i] * SnowPhase.snowLevel(t, blendRh[i], elevDem);
+      }
+    }
     final mDaily = asMap(mm['daily']);
     final mdIdx = {for (final (k, t) in strList(mDaily['time']).indexed) t: k};
     (double, double) dayBlend(int i) {
@@ -435,21 +574,47 @@ class OpenMeteoService {
       final hiT = mx.length >= 2 ? weightedMean(mx) : at(dMax, i), loT = mn.length >= 2 ? weightedMean(mn) : at(dMin, i);
       return (math.max(hiT, loT), math.min(hiT, loT));
     }
-    final days = <DayPoint>[
-      for (var i = 0; i < dTimes.length; i++)
-        DayPoint(
-          date: DateTime.parse(dTimes[i]),
-          tMax: dayBlend(i).$1,
-          tMin: dayBlend(i).$2,
-          precipSum: at(dPr, i),
-          snowSum: at(dSn, i),
-          windMax: at(dWm, i),
-          weatherCode: representativeDayCode(byDay[dTimes[i]] ?? const [], at(dWc, i).round()),
-          sunrise: i < dRise.length && DateTime.tryParse(dRise[i]) != null ? lt(dRise[i]) : null,
-          sunset: i < dSet.length && DateTime.tryParse(dSet[i]) != null ? lt(dSet[i]) : null,
-          precipProb: opt(dPp, i) ?? double.nan,
-        ),
-    ];
+    DayPoint mkDay(int i) {
+      final d = dTimes[i];
+      final (tHi, tLo) = dayBlend(i);
+      final full = (dayN[d] ?? 0) >= 12;
+      final sSum = full ? dayS[d]! : at(dSn, i);
+      // En az 1 cm kar ihtimali: ensemble üyeleri (%70) + modellerin kendi aralarındaki uyum (%30).
+      // Aralık: ensemble %10–%90 (yoksa modellerin en azı–en çoğu); ortak tahmin her zaman aralığın içinde.
+      final det = <String, double>{};
+      final detV = <double>[];
+      for (final src in srcT.keys) {
+        if ((srcDayHours[src]?[d] ?? 0) < 20) continue;
+        final v = srcDaySnow[src]?[d] ?? 0;
+        det[src] = v >= 1 ? 1.0 : 0.0;
+        detV.add(v);
+      }
+      final e = ens.days[d];
+      final detProb = det.length >= 2 ? 100 * weightedMean(det) : double.nan;
+      final prob = e == null ? detProb : detProb.isFinite ? .7 * e.prob + .3 * detProb : e.prob;
+      var lo = e?.lo ?? (detV.length >= 2 ? detV.reduce(math.min) : double.nan);
+      var up = e?.hi ?? (detV.length >= 2 ? detV.reduce(math.max) : double.nan);
+      if (lo.isFinite) lo = math.min(lo, sSum);
+      if (up.isFinite) up = math.max(up, sSum);
+      final lw = lvlW[d] ?? 0;
+      return DayPoint(
+        date: DateTime.parse(d),
+        tMax: tHi,
+        tMin: tLo,
+        precipSum: full ? dayP[d]! : at(dPr, i),
+        snowSum: sSum,
+        windMax: at(dWm, i),
+        weatherCode: representativeDayCode(byDay[d] ?? const [], at(dWc, i).round()),
+        sunrise: i < dRise.length && DateTime.tryParse(dRise[i]) != null ? lt(dRise[i]) : null,
+        sunset: i < dSet.length && DateTime.tryParse(dSet[i]) != null ? lt(dSet[i]) : null,
+        precipProb: opt(dPp, i) ?? double.nan,
+        snowProb: prob,
+        snowLo: lo,
+        snowHi: up,
+        snowLevel: lw >= .5 ? lvlS[d]! / lw : double.nan,
+      );
+    }
+    final days = <DayPoint>[for (var i = 0; i < dTimes.length; i++) mkDay(i)];
 
     // Zemin hafızası: şimdiden önceki 72 saatin 0 cm toprak ortalaması.
     final pastStart = math.max(0, hi - 72);
@@ -474,6 +639,8 @@ class OpenMeteoService {
     final frac = nowIso.length >= 16 ? (int.tryParse(nowIso.substring(14, 16)) ?? 0) / 60 : 0.0;
     final dNow = hi + 1 < times.length ? dAt(hi) + (dAt(hi + 1) - dAt(hi)) * frac : dAt(hi);
     final tNow = temp + dNow;
+    final precipNow = minPr ?? toD(cur['precipitation']) ?? 0.0;
+    final fNow = SnowPhase.fraction(tNow, rh, modelRatio: hi < n && hR[hi].isFinite ? hR[hi] : null);
     // Bugünün en yüksek/en düşüğü şimdiki sıcaklığı kapsamalı
     if (nowIso.length >= 10) {
       final ti = dTimes.indexOf(nowIso.substring(0, 10));
@@ -495,8 +662,8 @@ class OpenMeteoService {
       windGust: toD(cur['wind_gusts_10m']) ?? 0.0,
       cloudCover: toD(cur['cloud_cover']) ?? 0.0,
       cloudHigh: opt(chAll, hi) ?? 0.0,
-      precip: minPr ?? toD(cur['precipitation']) ?? 0.0,
-      snowfall: minSn ?? toD(cur['snowfall']) ?? 0.0,
+      precip: precipNow,
+      snowfall: SnowPhase.snowCm(precipNow, fNow, tNow),
       visibilityM: at(visAll, hi),
       cape: at(capeAll, hi),
       uv: at(uvAll, hi),
@@ -545,10 +712,19 @@ double _dewPoint(double t, double rh) {
   return b * g / (a - g);
 }
 
-class _Ensemble {
-  const _Ensemble({required this.members, required this.snowProb, required this.rainProb});
+/// Ensemble özeti: üye sayısı, sonraki 24 saatte kar / yağmur gören üye yüzdesi ve gün gün kar dağılımı.
+class EnsembleSummary {
+  const EnsembleSummary({required this.members, required this.snowProb, required this.rainProb, this.days = const {}});
   final int members;
   final double snowProb, rainProb;
+  /// Yerel gün ("2026-12-11") → kar dağılımı.
+  final Map<String, EnsDay> days;
+}
+
+/// Bir günün ensemble kar dağılımı: en az 1 cm kar ihtimali (%) ve kar miktarının %10 / %50 / %90 değerleri (cm).
+class EnsDay {
+  const EnsDay({required this.prob, required this.lo, required this.mid, required this.hi});
+  final double prob, lo, mid, hi;
 }
 
 class _Air {

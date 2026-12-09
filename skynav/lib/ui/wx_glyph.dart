@@ -12,7 +12,7 @@ Wx wxFromCode(int code) {
   if (code == 3) return Wx.overcast;
   if (code == 45 || code == 48) return Wx.fog;
   if (code >= 51 && code <= 55) return Wx.drizzle;
-  if (code == 56 || code == 57 || code == 66 || code == 67) return Wx.sleet;
+  if (code == 56 || code == 57 || code == 66 || code == 67 || code == 68 || code == 69) return Wx.sleet;
   if ((code >= 61 && code <= 65) || (code >= 80 && code <= 82)) return Wx.rain;
   if (code == 77) return Wx.lentil;
   if ((code >= 71 && code <= 75) || code == 85 || code == 86) return Wx.snow;

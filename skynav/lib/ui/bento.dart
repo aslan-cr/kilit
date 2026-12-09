@@ -388,6 +388,8 @@ class DailyBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lo = days.map((d) => d.tMin).reduce(min), hi = days.map((d) => d.tMax).reduce(max);
+    // kar aralığı ("12–25 cm") sığsın diye: karlı gün varsa yağış sütunu genişler
+    final double amtW = days.any((d) => _amount(d).length > 5) ? 50 : 40;
     return LayoutBuilder(builder: (context, c) {
     final double g = c.maxWidth < 300 ? 6 : 10; // dar ekranda sütun araları daralır
     return Bento(
@@ -404,9 +406,11 @@ class DailyBlock extends StatelessWidget {
             SizedBox(width: g),
             WxGlyph(wxFromCode(days[i].weatherCode), size: 30),
             SizedBox(width: g),
-            SizedBox(width: 40, child: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (_prob(days[i]).isNotEmpty) Text(_prob(days[i]), textAlign: TextAlign.center, maxLines: 1, style: _st(11.5, FontWeight.w800, const Color(0xFF3B8EE8), h: 1.15)),
-              if (_amount(days[i]).isNotEmpty) Text(_amount(days[i]), textAlign: TextAlign.center, maxLines: 1, style: _st(11, FontWeight.w700, kSnow, h: 1.15)),
+            SizedBox(width: amtW, child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (_prob(days[i]).isNotEmpty) Text(_prob(days[i]), textAlign: TextAlign.center, maxLines: 1,
+                  style: _st(11.5, FontWeight.w800, snowDay(days[i]) ? const Color(0xFF5B86C9) : const Color(0xFF3B8EE8), h: 1.15)),
+              if (_amount(days[i]).isNotEmpty)
+                FittedBox(fit: BoxFit.scaleDown, child: Text(_amount(days[i]), textAlign: TextAlign.center, maxLines: 1, style: _st(11, FontWeight.w700, kSnow, h: 1.15))),
             ])),
             SizedBox(width: g),
             SizedBox(width: 32, child: Text(deg(days[i].tMin), textAlign: TextAlign.right, style: _st(15, FontWeight.w500, kInkSoft))),
@@ -423,9 +427,28 @@ class DailyBlock extends StatelessWidget {
     });
   }
 
-  /// Günün yağış ihtimali (%20 altı gösterilmez).
-  static String _prob(DayPoint d) => d.precipProb.isFinite && d.precipProb >= 20 ? '%${d.precipProb.round()}' : '';
-  static String _amount(DayPoint d) => d.snowSum >= .5 ? '${d.snowSum.round()} cm' : d.precipSum >= .5 ? '${d.precipSum.round()} mm' : '';
+  /// Karlı gün: ortak tahminde ≥ 0,5 cm kar ya da en az 1 cm kar ihtimali ≥ %30.
+  static bool snowDay(DayPoint d) => d.snowSum >= .5 || (d.snowProb.isFinite && d.snowProb >= 30 && d.snowHi.isFinite && d.snowHi >= 1);
+
+  /// Karlı günde kar ihtimali; değilse yağış ihtimali (%20 altı gösterilmez).
+  static String _prob(DayPoint d) {
+    final p = snowDay(d) && d.snowProb.isFinite ? d.snowProb : d.precipProb;
+    return p.isFinite && p >= 20 ? '%${p.round()}' : '';
+  }
+
+  /// Karlı günde olası kar aralığı ("3–8 cm"), değilse yağış miktarı.
+  static String _amount(DayPoint d) {
+    if (snowDay(d)) return snowRange(d);
+    return d.snowSum >= .5 ? '${d.snowSum.round()} cm' : d.precipSum >= .5 ? '${d.precipSum.round()} mm' : '';
+  }
+
+  /// Kar aralığı metni: en az–en çok (yuvarlanmış); aralık yoksa ortak tahmin.
+  static String snowRange(DayPoint d) {
+    String r(double v) => v < 1 ? (v >= .5 ? '1' : '0') : '${v.round()}';
+    final lo = d.snowLo, hi = d.snowHi;
+    if (!lo.isFinite || !hi.isFinite || r(lo) == r(hi)) return d.snowSum >= .5 ? '${r(d.snowSum)} cm' : hi.isFinite && hi >= .5 ? '${r(hi)} cm' : '';
+    return '${r(lo)}–${r(hi)} cm';
+  }
 }
 
 /// Google Weather API zorunlu atfı (Google'ın istediği metin, olduğu gibi).

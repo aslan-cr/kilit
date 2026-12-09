@@ -1,4 +1,5 @@
 // Ortak veri modelleri. Saf Dart (Flutter bağımlılığı yok).
+import '../engine/snow_phase.dart';
 
 class GeoPoint2 {
   final double lat, lon;
@@ -21,6 +22,7 @@ class Mountain {
 
 class HourPoint {
   final DateTime time;
+  /// [precip]: toplam yağış (mm su, çok modelli ortak tahmin); [snowfall]: bunun kar olarak düşen kısmı (cm).
   final double temp, precip, snowfall, windSpeed, windDir, cloud, humidity, dewPoint;
   /// Deniz seviyesi basıncı (hPa); veri yoksa NaN.
   final double pressure;
@@ -31,15 +33,27 @@ class HourPoint {
   final int weatherCode;
   /// Yağış ihtimali (0-100); veri yoksa NaN.
   final double precipProb;
+  /// Yağışın kar payı (0-1, yerin yüksekliğinde) ve modellerin kendi kar payı; hesaplanmadıysa NaN.
+  final double snowFrac, snowRatio;
   const HourPoint({required this.time, required this.temp, required this.precip,
       required this.snowfall, required this.windSpeed, required this.windDir,
       required this.cloud, required this.humidity, required this.dewPoint, required this.weatherCode,
       this.pressure = double.nan, this.uv = double.nan, this.gust = double.nan, this.surface = double.nan, this.soil6 = double.nan,
-      this.precipProb = double.nan});
+      this.precipProb = double.nan, this.snowFrac = double.nan, this.snowRatio = double.nan});
 
-  HourPoint withTemp(double t, {double? dew, double? prob}) => HourPoint(time: time, temp: t, precip: precip, snowfall: snowfall, windSpeed: windSpeed,
-      windDir: windDir, cloud: cloud, humidity: humidity, dewPoint: dew ?? dewPoint, weatherCode: weatherCode, pressure: pressure, uv: uv,
-      gust: gust, surface: surface, soil6: soil6, precipProb: prob ?? precipProb);
+  /// Sıcaklığı değişmiş saat (ölçüm düzeltmesi, Google harmanı). Kar payı hesaplanmışsa yeni sıcaklıkla yeniden
+  /// hesaplanır: istasyon 2 °C daha sıcak ölçtüyse yakın saatlerdeki "kar" yağmura dönebilir.
+  HourPoint withTemp(double t, {double? dew, double? prob}) {
+    var f = snowFrac, sn = snowfall, code = weatherCode;
+    if (snowFrac.isFinite && precip > 0 && t.isFinite && (t - temp).abs() > .05) {
+      f = SnowPhase.fraction(t, humidity, modelRatio: snowRatio.isFinite ? snowRatio : null);
+      sn = SnowPhase.snowCm(precip, f, t);
+      code = SnowPhase.hourCode(base: weatherCode, precip: precip, snow: sn, frac: f, cloud: cloud);
+    }
+    return HourPoint(time: time, temp: t, precip: precip, snowfall: sn, windSpeed: windSpeed,
+        windDir: windDir, cloud: cloud, humidity: humidity, dewPoint: dew ?? dewPoint, weatherCode: code, pressure: pressure, uv: uv,
+        gust: gust, surface: surface, soil6: soil6, precipProb: prob ?? precipProb, snowFrac: f, snowRatio: snowRatio);
+  }
 }
 
 class DayPoint {
@@ -49,12 +63,17 @@ class DayPoint {
   final DateTime? sunrise, sunset;
   /// Günün en yüksek yağış ihtimali (0-100); veri yoksa NaN.
   final double precipProb;
+  /// En az 1 cm kar yağma ihtimali (%), olası kar aralığı (cm, en az–en çok) ve kar çizgisi (m, yağış saatlerinde
+  /// yağışın yarısının kar düştüğü yükseklik); veri yoksa NaN.
+  final double snowProb, snowLo, snowHi, snowLevel;
   const DayPoint({required this.date, required this.tMax, required this.tMin,
       required this.precipSum, required this.snowSum, required this.windMax,
-      required this.weatherCode, this.sunrise, this.sunset, this.precipProb = double.nan});
+      required this.weatherCode, this.sunrise, this.sunset, this.precipProb = double.nan,
+      this.snowProb = double.nan, this.snowLo = double.nan, this.snowHi = double.nan, this.snowLevel = double.nan});
 
   DayPoint withTemps(double max, double min, {double? prob}) => DayPoint(date: date, tMax: max, tMin: min, precipSum: precipSum, snowSum: snowSum,
-      windMax: windMax, weatherCode: weatherCode, sunrise: sunrise, sunset: sunset, precipProb: prob ?? precipProb);
+      windMax: windMax, weatherCode: weatherCode, sunrise: sunrise, sunset: sunset, precipProb: prob ?? precipProb,
+      snowProb: snowProb, snowLo: snowLo, snowHi: snowHi, snowLevel: snowLevel);
 }
 
 class MetarObs {
@@ -187,12 +206,12 @@ class WeatherSnapshot {
   });
 
   WeatherSnapshot copyWith({GeoPoint2? place, DateTime? fetchedAt, bool? fromCache, List<Mountain>? mountains, MetarObs? metar,
-          double? temp, double? feelsLike, double? dewPoint, double? wetBulb, List<HourPoint>? hourly, List<DayPoint>? daily,
+          double? temp, double? feelsLike, double? humidity, double? dewPoint, double? wetBulb, List<HourPoint>? hourly, List<DayPoint>? daily,
           double? obsCorrection, String? obsStation, Map<String, double>? modelTemp24h, bool? googleUsed, WeatherSnapshot? widgetBase,
           double? precip, double? snowfall, double? cloudCover, double? visibilityM, List<NowPoint>? nowcast, ObsWx? obsWx, int? weatherCode}) =>
       WeatherSnapshot(
         place: place ?? this.place, fetchedAt: fetchedAt ?? this.fetchedAt, fromCache: fromCache ?? this.fromCache,
-        temp: temp ?? this.temp, feelsLike: feelsLike ?? this.feelsLike, humidity: humidity, dewPoint: dewPoint ?? this.dewPoint,
+        temp: temp ?? this.temp, feelsLike: feelsLike ?? this.feelsLike, humidity: humidity ?? this.humidity, dewPoint: dewPoint ?? this.dewPoint,
         pressure: pressure, windSpeed: windSpeed, windDir: windDir, windGust: windGust,
         cloudCover: cloudCover ?? this.cloudCover, cloudHigh: cloudHigh, precip: precip ?? this.precip, snowfall: snowfall ?? this.snowfall,
         visibilityM: visibilityM ?? this.visibilityM, cape: cape, uv: uv, freezingLevelM: freezingLevelM,

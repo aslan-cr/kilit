@@ -11,6 +11,11 @@ class WhatsNew extends StatelessWidget {
   const WhatsNew({super.key});
 
   static const _groups = <(IconData, Color, Color, String, List<String>)>[
+    (Icons.ac_unit_rounded, Color(0xFF2F80ED), Color(0xFFE6F0FD), 'Daha isabetli kar tahmini', [
+      'Kar mı yağmur mu, bulunduğun yüksekliğe göre: şehirde yağmur yağarken dağda kar ayrı gösterilir',
+      'Kar miktarı tek model yerine birçok hava modelinin ortak tahmini; soğuk ve kuru karın kabarması da hesapta',
+      'Her gün için kar ihtimali ve olası miktar (en az–en çok); güne dokununca kar saatleri ve kar çizgisi',
+    ]),
     (Icons.bolt_rounded, kWarn, kBentoPeach, 'Daha hızlı, canlı widget', [
       'Uygulama açılınca son hava durumu beklemeden ekranda; yenisi gelince sessizce değişir',
       'Hava ve Mini widget hareketli: kar yağar, yağmur akar, yıldızlar parlar',
