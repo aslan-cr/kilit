@@ -389,9 +389,9 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
 - Eski zayıflıklar: saatlik/günlük kar ve hava kodu tek modelden (Open-Meteo best_match = Türkiye'de ICON); Open-Meteo
   kar = kar suyu × 0,7 cm/mm (sabit) ve kar/yağmur ayrımı modelin IZGARA yüksekliğinde (dağlık Kahramanmaraş'ta ızgara ile
   gerçek yükseklik yüzlerce metre farklı); ensemble kar ihtimali yalnız sonraki 24 saat.
-- lib/engine/snow_phase.dart: kar payı f = sig(b0 + bT·T + bRH·RH + bR·logit(r)). T, RH: modellerin ağırlıklı ortalaması
+- lib/engine/snow_phase.dart: kar payı f = sig(b0 + bT·T + bRH·RH + bR·logit(r) + bF·(FL − yer)/100). T, RH: modellerin ağırlıklı ortalaması
   (Open-Meteo sıcaklığı 90 m DEM'e, yani yerin gerçek yüksekliğine indirger); r: modellerin kendi kar/yağmur ayrımı
-  (±1 saat pencerede kar suyu / yağış, ağırlıklı; logit .02–.98). Modeller kuruysa yalnız T+RH. f ≥ .65 kar, ≤ .30
+  (±1 saat pencerede kar suyu / yağış, ağırlıklı; logit .02–.98); FL donma seviyesi. Modeller kuruysa yalnız T+RH. f ≥ .65 kar, ≤ .30
   yağmur, arası karla karışık (WMO 68/69, ikon sleet; day_code'da karışık gün, obs_weather'da METAR RASN → 68/69).
   Kar santimi = yağış × f × sıcaklığa bağlı oran (1 °C .7, 0 °C .85, −2 °C 1,0, −5 °C 1,2, −10 °C 1,5 cm/mm).
   Kar çizgisi = yer + (T − T50(RH)) / 0,0065 (günlük, yağışla ağırlıklı).
@@ -408,7 +408,22 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   gün detayında "Kar" bölümü (SnowDayBlock: ihtimal, aralık, kar/karla karışık/yağmur saatleri, kar çizgisi ve yerin
   yüksekliği; yağışlı günde kar çizgisi yerin ≤ 400 m üstündeyse de görünür). Uyarı: "24 saat içinde kar ihtimali %X".
   Model kıyasında UKMO (İNGİLTERE) ve MÉTÉO-FRANCE (FRANSA).
-@@KALIBRASYON@@
+- KALİBRASYON (Deneme Atölyesi skynav_snow_cal/rapor.txt): Türkiye'de 24 havalimanı (LTCN dahil), 2022-11 → 2026-12
+  arası 5 kış; IEM arşivinden METAR hava grubu (SN/SG/PL/GS kar, RA/DZ yağmur, ikisi birden karışık) ↔ Open-Meteo
+  historical-forecast (best_match + 6 model, istasyonun gerçek yüksekliğiyle `elevation`). 43.510 eşleşme, modellerin de
+  yağış gördüğü 33.145 saat. Kışa göre çapraz doğrulama (test kışı eğitimde yok), %50 eşikle:
+    Open-Meteo tek model (3.9)   Brier .0771 · doğru %92,2 · kar yakalama %70,2 · yağmura kar deme %0,5
+    Jennings (ortak T/RH)        Brier .0307 · %96,2 · %87,4 · %0,9
+    T+RH (X1)                    Brier .0264 · %96,9 · %94,3 · %2,2
+    T+RH+model payı (X2)         Brier .0250 · %97,2 · %94,2 · %1,8
+    + donma seviyesi (X3)        Brier .0225 · %97,5 · %95,0 · %1,6   ← uygulamada
+  Zor bölge (−1..+4 °C): Open-Meteo %73,1 doğru / kar yakalama %55,9 → X3 %89,5 / %91,3. 700 m altında gözlenen kar
+  saatlerinin Open-Meteo %51'ine "yağmur" diyordu, X3 %5'ine. X3 güvenilirliği: her olasılık aralığında tahmin ≈ gözlenen
+  (ör. .30–.50 → .38; .65–.85 → .76). Gözlem: +1..2 °C'de modeller "yağmur" dese de saatlerin %44'ü kar.
+  Katsayılar (sig(b·x)): X3 [9.16894, −.8817 T, −.06206 RH, .25246 logit(r), −.31309 (FL − yer)/100 m, ±10..30 kırpık];
+  X2 [10.48885, −1.14347, −.08264, .3805] (donma seviyesi yoksa; ensemble üyeleri); X1 [11.42767, −1.47554, −.0947]
+  (modeller kuruysa; kar çizgisi de bununla). FL ana tahminin (best_match) freezing_level_height'ı; fetchLite de ister.
+  HourPoint.freezeAbove saklanır (withTemp aynı modelle yeniden hesaplar).
 - Deneme Atölyesi: .github/scripts/skynav_snow.py. skynav-snow-quick.yml (SNOW_PARTS=1: model adları, ham yanıtlar
   skynav_snow_q/ham/*.json.gz, cuma.txt), skynav-snow-cal.yml (8 paralel iş: METAR + historical-forecast, istasyonun
   gerçek yüksekliğiyle; son iş birleştirip değerlendirir → skynav_snow_cal/rapor.txt). Tek iş (skynav-snow.yml) 75 dk

@@ -30,7 +30,9 @@ class WeatherEngine {
     final precipping = s.precip > 0.05 || s.snowfall > 0.05;
     // Kar payı: saatlik listeyle AYNI yöntem (yerin sıcaklığı/nemi + modellerin kendi kar payı, SnowPhase);
     // böylece ana ekran "karla karışık" derken saatlik liste "kar" demez. Sıcaklık ölçümle düzeltilmiş olabilir.
-    final fNow = SnowPhase.fraction(tc, s.humidity, modelRatio: _ratioNow(s));
+    final hNow = _hourNow(s);
+    final fNow = SnowPhase.fraction(tc, s.humidity, modelRatio: _ratioNow(s),
+        freezeAbove: hNow != null && hNow.freezeAbove.isFinite ? hNow.freezeAbove : null);
     final snowCond = fNow >= SnowPhase.snowFrom;
     final mixedCond = fNow > SnowPhase.rainBelow;
     final snowy = precipping && (obsKind != null ? obsKind == PrecipKind.snow || obsKind == PrecipKind.lentilSnow : snowCond);
@@ -207,7 +209,8 @@ class WeatherEngine {
   }
 
   /// Şimdiye en yakın saatin (≤ 90 dk) modellerin kendi kar payı; yoksa null.
-  static double? _ratioNow(WeatherSnapshot s) {
+  /// Şimdiye en yakın saat (en fazla 90 dk uzak); yoksa null.
+  static HourPoint? _hourNow(WeatherSnapshot s) {
     HourPoint? best;
     var bd = 1 << 30;
     for (final h in s.hourly) {
@@ -217,8 +220,12 @@ class WeatherEngine {
         best = h;
       }
     }
-    final r = best?.snowRatio;
-    return best != null && bd <= 90 && r != null && r.isFinite ? r : null;
+    return bd <= 90 ? best : null;
+  }
+
+  static double? _ratioNow(WeatherSnapshot s) {
+    final r = _hourNow(s)?.snowRatio;
+    return r != null && r.isFinite ? r : null;
   }
 
   /// Önümüzdeki 24 saatte kar yağma ihtimali (%): ensemble üyeleri (yerin yüksekliğinde hesaplanmış); yoksa

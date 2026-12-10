@@ -1,6 +1,7 @@
 // Kar doğruluğu (3.10.0): yerin yüksekliğinde kar/yağmur ayrımı, çok modelli miktar, sıcaklığa bağlı kar oranı,
 // ensemble'dan günlük kar ihtimali ve aralığı.
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -29,6 +30,7 @@ Map<String, dynamic> forecastEvent(double t) {
   h['precipitation'] = set('precipitation', 2.0);
   h['snowfall'] = set('snowfall', 1.4);
   h['weather_code'] = set('weather_code', 73);
+  h['freezing_level_height'] = set('freezing_level_height', math.max(0, 550 + t / .0065)); // sıcaklıkla tutarlı
   return f;
 }
 
@@ -82,13 +84,18 @@ void main() {
       expect(SnowPhase.jennings(6, 90), lessThan(.01));
     });
 
-    test('kar payı: modelin "kar"ı şehrin ılık havasında yağmura döner; soğukta kar kalır', () {
-      expect(SnowPhase.fraction(3.5, 95, modelRatio: 1), lessThan(SnowPhase.rainBelow));
-      expect(SnowPhase.fraction(-3, 95, modelRatio: 1), greaterThan(.95));
-      // sınırda (+1 °C) modelin ayrımı kararı yönlendirir
+    test('kar payı (Türkiye METAR kalibrasyonu): ılıkta yağmur, soğukta kar, sınırda karışık', () {
+      // +4,5 °C, modeller yağmur, donma seviyesi ~800 m yukarıda: yağmur (gözlemlerde bu saatlerin %5'i kar)
+      expect(SnowPhase.fraction(4.5, 86, modelRatio: 0, freezeAbove: 780), lessThan(SnowPhase.rainBelow));
+      expect(SnowPhase.fraction(-3, 95, modelRatio: 1, freezeAbove: -300), greaterThan(.95));
+      // +1..2 °C: modeller "yağmur" dese de gözlemlerde saatlerin ~%44'ü kar → karla karışık
+      final mid = SnowPhase.fraction(1.5, 90, modelRatio: .03, freezeAbove: 480);
+      expect(mid, inInclusiveRange(SnowPhase.rainBelow, SnowPhase.snowFrom));
+      // modelin ayrımı ve donma seviyesi kararı yönlendirir
       expect(SnowPhase.fraction(1, 95, modelRatio: 1), greaterThan(SnowPhase.fraction(1, 95, modelRatio: 0)));
-      // modelde yağış yoksa yalnızca sıcaklık/nem
-      expect(SnowPhase.fraction(0, 100), closeTo(SnowPhase.jennings(0, 100), 1e-12));
+      expect(SnowPhase.fraction(1, 95, modelRatio: .5, freezeAbove: 100), greaterThan(SnowPhase.fraction(1, 95, modelRatio: .5, freezeAbove: 900)));
+      // modelde yağış yoksa yalnızca sıcaklık/nem (aynı veriyle uydurulmuş)
+      expect(SnowPhase.fraction(0, 100), closeTo(1 / (1 + math.exp(-(11.42767 - .0947 * 100))), 1e-9));
     });
 
     test('kar oranı sıcaklığa bağlı: ıslak kar 7:1, soğuk kar 15:1', () {
@@ -118,15 +125,15 @@ void main() {
       expect(wxFromCode(68), Wx.sleet);
     });
 
-    test('kar çizgisi: +3,5 °C\'de şehrin ~350 m üstü; −3 °C\'de şehrin altı', () {
-      expect(SnowPhase.snowLevel(3.5, 95, 556), closeTo(556 + (3.5 - (10.04 - .09 * 95) / 1.41) / .0065, 1e-6));
+    test('kar çizgisi: +3,5 °C\'de şehrin ~300 m üstü; −3 °C\'de şehrin altı', () {
+      expect(SnowPhase.snowLevel(3.5, 95, 556), closeTo(556 + (3.5 - (11.42767 - .0947 * 95) / 1.47554) / .0065, 1e-6));
       expect(SnowPhase.snowLevel(-3, 95, 1362), lessThan(1362));
     });
   });
 
   group('servis: Cuma kar olayı', () {
-    test('Open-Meteo "13 cm kar" der ama şehir +3,5 °C: yağmur, kar 0', () async {
-      final s = await OpenMeteoService(client: mock(3.5)).fetch(acc.p);
+    test('Open-Meteo "13 cm kar" der ama şehir +4,5 °C: yağmur, kar 0', () async {
+      final s = await OpenMeteoService(client: mock(4.5)).fetch(acc.p);
       final h = s.hourly.firstWhere((h) => h.time == fri.add(const Duration(hours: 6)));
       expect(h.precip, closeTo(.3 * 2 + .3 * 1 + .15 * 3 + .15 * 0 + .1 * 2, 1e-9)); // 5 kaynağın ortalaması
       expect(h.snowfall, 0);
@@ -143,7 +150,7 @@ void main() {
 
     test('−3 °C: kar; miktar 5 modelin ortalaması ve soğuk kar oranıyla', () async {
       final s = await OpenMeteoService(client: mock(-3)).fetch(acc.p);
-      final f = SnowPhase.fraction(-3, 95, modelRatio: 1);
+      final f = SnowPhase.fraction(-3, 95, modelRatio: 1, freezeAbove: -3 / .0065);
       final h = s.hourly.firstWhere((h) => h.time == fri.add(const Duration(hours: 6)));
       expect(h.snowfall, closeTo(1.55 * f * SnowPhase.cmPerMm(-3), 1e-9));
       expect(wxFromCode(h.weatherCode), Wx.snow);
@@ -179,7 +186,7 @@ void main() {
     final f = SnowPhase.fraction(-1, 95, modelRatio: 1);
     final h = HourPoint(time: now, temp: -1, precip: 2, snowfall: SnowPhase.snowCm(2, f, -1), windSpeed: 2, windDir: 0, cloud: 100,
         humidity: 95, dewPoint: -1.5, weatherCode: 73, snowFrac: f, snowRatio: 1);
-    final warm = h.withTemp(4);
+    final warm = h.withTemp(6);
     expect(warm.snowfall, 0);
     expect(wxFromCode(warm.weatherCode), Wx.rain);
     // kar payı hesaplanmamış eski veri olduğu gibi kalır
@@ -187,8 +194,8 @@ void main() {
     expect(old.withTemp(4).snowfall, 1.4);
   });
 
-  test('ana ekran ile saatlik liste aynı kararı verir (+3,5 °C yağmur, −3 °C kar)', () async {
-    for (final (t, kind) in [(3.5, PrecipKind.rain), (-3.0, PrecipKind.snow)]) {
+  test('ana ekran ile saatlik liste aynı kararı verir (+4,5 °C yağmur, −3 °C kar)', () async {
+    for (final (t, kind) in [(4.5, PrecipKind.rain), (-3.0, PrecipKind.snow)]) {
       final s0 = await OpenMeteoService(client: mock(t)).fetch(acc.p);
       final h = s0.hourly.firstWhere((h) => h.time == fri.add(const Duration(hours: 6)));
       final s = s0.copyWith(fetchedAt: h.time, temp: t, humidity: 95, precip: .5, snowfall: h.snowfall > 0 ? .5 : 0);

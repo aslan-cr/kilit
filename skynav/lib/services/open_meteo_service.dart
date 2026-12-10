@@ -180,7 +180,7 @@ class OpenMeteoService {
       'current': 'temperature_2m,weather_code,is_day,wind_speed_10m,precipitation,cloud_cover',
       'daily': 'temperature_2m_max,temperature_2m_min,weather_code,precipitation_sum,snowfall_sum,wind_speed_10m_max',
       // günün genel ikonu için (günlük kod günün en kötü saatidir) ve yerin yüksekliğinde kar/yağmur için
-      'hourly': 'weather_code,precipitation,snowfall,cloud_cover,precipitation_probability,temperature_2m,relative_humidity_2m',
+      'hourly': 'weather_code,precipitation,snowfall,cloud_cover,precipitation_probability,temperature_2m,relative_humidity_2m,freezing_level_height',
       'forecast_days': '7',
       'wind_speed_unit': 'ms',
       'timezone': 'auto',
@@ -191,6 +191,7 @@ class OpenMeteoService {
     final times = strList(hj['time']);
     final hPr = numList(hj['precipitation']), hSn = numList(hj['snowfall']), hWc = numList(hj['weather_code']);
     final hCc = numList(hj['cloud_cover']), hT = numList(hj['temperature_2m']), hRh = numList(hj['relative_humidity_2m']);
+    final hFl = numList(hj['freezing_level_height']), elev = toD(j['elevation']);
     final snow = <double?>[], codes = <double?>[];
     final daySnow = <String, double>{}, dayN = <String, int>{};
     for (var i = 0; i < times.length; i++) {
@@ -200,7 +201,9 @@ class OpenMeteoService {
         codes.add(opt(hWc, i));
         continue;
       }
-      final f = SnowPhase.fraction(t, opt(hRh, i) ?? 90, modelRatio: _ratio3(hPr, hSn, i));
+      final fl = opt(hFl, i);
+      final f = SnowPhase.fraction(t, opt(hRh, i) ?? 90, modelRatio: _ratio3(hPr, hSn, i),
+          freezeAbove: fl == null || elev == null ? null : fl - elev);
       final cm = SnowPhase.snowCm(pr, f, t);
       snow.add(cm);
       codes.add(SnowPhase.hourCode(base: (opt(hWc, i) ?? 0).round(), precip: pr, snow: cm, frac: f, cloud: opt(hCc, i) ?? double.nan).toDouble());
@@ -460,7 +463,13 @@ class OpenMeteoService {
     // kaynak başına günlük kar (cm) ve veri saati: modellerin kendi arasındaki uyum (kar ihtimaline katılır)
     final srcDaySnow = <String, Map<String, double>>{}, srcDayHours = <String, Map<String, int>>{};
     var blendN = 0;
+    // Donma seviyesinin yerden yüksekliği (m): kar payı modelinin dördüncü girdisi (ana tahminin modelinden).
+    double? freezeAbove(int i) {
+      final fl = opt(frzAll, i);
+      return fl == null || elevDem == null ? null : fl - elevDem;
+    }
     for (var i = 0; i < n; i++) {
+      final fa = freezeAbove(i);
       final tv = <String, double>{}, rv = <String, double>{}, pv = <String, double>{}, ratio = <String, double>{};
       for (final src in srcT.keys) {
         final t = opt(srcT[src]!, i), r = opt(srcRh[src]!, i), pr = opt(srcP[src]!, i);
@@ -472,7 +481,7 @@ class OpenMeteoService {
         if (t != null && pr != null) {
           final hrs = srcDayHours[src] ??= {};
           hrs[dayOf[i]] = (hrs[dayOf[i]] ?? 0) + 1;
-          final cm = SnowPhase.snowCm(pr, SnowPhase.fraction(t, r ?? 90, modelRatio: q), t);
+          final cm = SnowPhase.snowCm(pr, SnowPhase.fraction(t, r ?? 90, modelRatio: q, freezeAbove: fa), t);
           if (cm > 0) (srcDaySnow[src] ??= {}).update(dayOf[i], (v) => v + cm, ifAbsent: () => cm);
         }
       }
@@ -487,7 +496,7 @@ class OpenMeteoService {
       final r = ratio.isEmpty ? null : weightedMean(ratio);
       hR[i] = r ?? double.nan;
       final tt = t ?? double.nan;
-      final fr = SnowPhase.fraction(tt, rh, modelRatio: r);
+      final fr = SnowPhase.fraction(tt, rh, modelRatio: r, freezeAbove: fa);
       hF[i] = fr;
       hS[i] = SnowPhase.snowCm(pr, fr, tt);
       // yağış ikonu için çoğunluk: kaynakların (ağırlıkça) ≥ %40'ı yağış görmeli ya da ortalama ≥ 0,3 mm;
@@ -531,6 +540,7 @@ class OpenMeteoService {
           soil6: opt(soil6All, i) ?? double.nan,
           snowFrac: hF[i],
           snowRatio: hR[i],
+          freezeAbove: freezeAbove(i) ?? double.nan,
         ),
     ];
 
@@ -643,7 +653,7 @@ class OpenMeteoService {
     final dNow = hi + 1 < times.length ? dAt(hi) + (dAt(hi + 1) - dAt(hi)) * frac : dAt(hi);
     final tNow = temp + dNow;
     final precipNow = minPr ?? toD(cur['precipitation']) ?? 0.0;
-    final fNow = SnowPhase.fraction(tNow, rh, modelRatio: hi < n && hR[hi].isFinite ? hR[hi] : null);
+    final fNow = SnowPhase.fraction(tNow, rh, modelRatio: hi < n && hR[hi].isFinite ? hR[hi] : null, freezeAbove: hi < n ? freezeAbove(hi) : null);
     // Bugünün en yüksek/en düşüğü şimdiki sıcaklığı kapsamalı
     if (nowIso.length >= 10) {
       final ti = dTimes.indexOf(nowIso.substring(0, 10));

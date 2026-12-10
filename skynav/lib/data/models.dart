@@ -33,26 +33,30 @@ class HourPoint {
   final int weatherCode;
   /// Yağış ihtimali (0-100); veri yoksa NaN.
   final double precipProb;
-  /// Yağışın kar payı (0-1, yerin yüksekliğinde) ve modellerin kendi kar payı; hesaplanmadıysa NaN.
-  final double snowFrac, snowRatio;
+  /// Yağışın kar payı (0-1, yerin yüksekliğinde), modellerin kendi kar payı ve donma seviyesinin yerden yüksekliği (m);
+  /// hesaplanmadıysa NaN.
+  final double snowFrac, snowRatio, freezeAbove;
   const HourPoint({required this.time, required this.temp, required this.precip,
       required this.snowfall, required this.windSpeed, required this.windDir,
       required this.cloud, required this.humidity, required this.dewPoint, required this.weatherCode,
       this.pressure = double.nan, this.uv = double.nan, this.gust = double.nan, this.surface = double.nan, this.soil6 = double.nan,
-      this.precipProb = double.nan, this.snowFrac = double.nan, this.snowRatio = double.nan});
+      this.precipProb = double.nan, this.snowFrac = double.nan, this.snowRatio = double.nan,
+      this.freezeAbove = double.nan});
 
   /// Sıcaklığı değişmiş saat (ölçüm düzeltmesi, Google harmanı). Kar payı hesaplanmışsa yeni sıcaklıkla yeniden
   /// hesaplanır: istasyon 2 °C daha sıcak ölçtüyse yakın saatlerdeki "kar" yağmura dönebilir.
   HourPoint withTemp(double t, {double? dew, double? prob}) {
     var f = snowFrac, sn = snowfall, code = weatherCode;
     if (snowFrac.isFinite && precip > 0 && t.isFinite && (t - temp).abs() > .05) {
-      f = SnowPhase.fraction(t, humidity, modelRatio: snowRatio.isFinite ? snowRatio : null);
+      f = SnowPhase.fraction(t, humidity, modelRatio: snowRatio.isFinite ? snowRatio : null,
+          freezeAbove: freezeAbove.isFinite ? freezeAbove : null);
       sn = SnowPhase.snowCm(precip, f, t);
       code = SnowPhase.hourCode(base: weatherCode, precip: precip, snow: sn, frac: f, cloud: cloud);
     }
     return HourPoint(time: time, temp: t, precip: precip, snowfall: sn, windSpeed: windSpeed,
         windDir: windDir, cloud: cloud, humidity: humidity, dewPoint: dew ?? dewPoint, weatherCode: code, pressure: pressure, uv: uv,
-        gust: gust, surface: surface, soil6: soil6, precipProb: prob ?? precipProb, snowFrac: f, snowRatio: snowRatio);
+        gust: gust, surface: surface, soil6: soil6, precipProb: prob ?? precipProb, snowFrac: f, snowRatio: snowRatio,
+        freezeAbove: freezeAbove);
   }
 }
 

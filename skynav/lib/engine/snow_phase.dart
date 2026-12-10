@@ -17,11 +17,23 @@ class SnowPhase {
   /// Open-Meteo'nun kar (cm) / yağış (mm) sabiti: modellerin kendi kar payını geri hesaplamak için.
   static const omCmPerMm = .7;
 
-  /// Kar payı modeli: p = 1 / (1 + e^-(b0 + bT·T + bRH·RH + bR·logit(r))), r = modellerin kar payı.
-  static const _withModel = [7.06, -1.04, -.071, .42];
+  // Kar payı modeli: p = 1 / (1 + e^-(b0 + bT·T + bRH·RH + bR·logit(r) + bF·(donma seviyesi − yer)/100 m)).
+  // Katsayılar: Türkiye'de 24 havalimanının 5 kışlık METAR gözlemi ↔ Open-Meteo geçmiş tahminleri (33.145 yağışlı
+  // saat; T/RH istasyonun gerçek yüksekliğinde, modellerin ağırlıklı ortalaması). Kışa göre çapraz doğrulamada
+  // karın %95'ini yakalar, yağmura "kar" deme %1,6 (eski yöntem: Open-Meteo tek model %70 / %0,5; 700 m altında %43).
+  // Deneme Atölyesi skynav_snow_cal/rapor.txt.
 
-  /// Modellerin kar payı yoksa yalnızca sıcaklık ve nem (Jennings 2018 katsayıları).
-  static const _surface = [10.04, -1.41, -.09];
+  /// Tam model: T, RH, modellerin kar payı ve donma seviyesinin yerden yüksekliği.
+  static const _full = [9.16894, -.8817, -.06206, .25246, -.31309];
+
+  /// Donma seviyesi yoksa: T, RH ve modellerin kar payı (ensemble üyeleri de bununla).
+  static const _withModel = [10.48885, -1.14347, -.08264, .3805];
+
+  /// Modellerde yağış yoksa yalnızca sıcaklık ve nem (aynı veriyle uydurma; kar çizgisi de bununla).
+  static const _surface = [11.42767, -1.47554, -.0947];
+
+  /// Jennings vd. 2018 (Kuzey Yarımküre) katsayıları: yalnızca karşılaştırma için.
+  static const _jennings = [10.04, -1.41, -.09];
 
   /// "Kar" ve "yağmur" sayılan kar payı sınırları; arası karla karışık.
   static const snowFrom = .65, rainBelow = .30;
@@ -33,16 +45,25 @@ class SnowPhase {
   }
 
   /// Jennings vd. 2018: yalnızca sıcaklık (°C) ve bağıl nemle (%) kar olasılığı (0–1).
-  static double jennings(double t, double rh) => _sig(_surface[0] + _surface[1] * t + _surface[2] * rh.clamp(0, 100));
+  static double jennings(double t, double rh) => _sig(_jennings[0] + _jennings[1] * t + _jennings[2] * rh.clamp(0, 100));
 
   /// Bir saatin kar payı (0–1): [t] ve [rh] yerin yüksekliğinde (ortak tahmin), [modelRatio] modellerin
-  /// (ağırlıklı) kar suyu / toplam yağış oranı; modellerde yağış yoksa null.
-  static double fraction(double t, double rh, {double? modelRatio}) {
+  /// (ağırlıklı) kar suyu / toplam yağış oranı (modellerde yağış yoksa null), [freezeAbove] donma seviyesinin
+  /// yerden yüksekliği (m; yoksa null).
+  static double fraction(double t, double rh, {double? modelRatio, double? freezeAbove}) {
     if (!t.isFinite) return modelRatio ?? 0;
     final h = rh.isFinite ? rh.clamp(0.0, 100.0) : 90.0;
-    if (modelRatio == null || !modelRatio.isFinite) return jennings(t, h);
+    if (modelRatio == null || !modelRatio.isFinite) {
+      final s = _surface;
+      return _sig(s[0] + s[1] * t + s[2] * h);
+    }
+    final lr = _logit(modelRatio);
+    if (freezeAbove != null && freezeAbove.isFinite) {
+      final b = _full;
+      return _sig(b[0] + b[1] * t + b[2] * h + b[3] * lr + b[4] * (freezeAbove / 100).clamp(-10.0, 30.0));
+    }
     final b = _withModel;
-    return _sig(b[0] + b[1] * t + b[2] * h + b[3] * _logit(modelRatio));
+    return _sig(b[0] + b[1] * t + b[2] * h + b[3] * lr);
   }
 
   /// 1 mm suyun kaç cm kar ettiği (sıcaklığa bağlı; ıslak kar az, kuru kar çok kabarır).
