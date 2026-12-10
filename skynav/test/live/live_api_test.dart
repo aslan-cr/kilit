@@ -31,6 +31,12 @@ const cities = [
 ];
 
 final _out = StringBuffer();
+
+// Uygulamadaki gibi tek istemci/servis: bağlantılar yeniden kullanılır. (GitHub koşucusunda her istek için yeni
+// istemci açılınca ~6 sn'de 30–40 yeni bağlantıdan sonra TÜM sunuculara istekler takılıyor — Open-Meteo'nun üç ayrı
+// sunucusu aynı anda; curl'de yok. Ölçüm: Deneme deposu skynav_om_diag/dart.txt. Uygulama tek istemci kullanır.)
+final _http = http.Client();
+final _om = OpenMeteoService(client: _http);
 void log(String s) {
   _out.writeln(s);
   // ignore: avoid_print
@@ -42,7 +48,7 @@ String f1(double? v) => v == null || !v.isFinite ? '-' : v.toStringAsFixed(1);
 /// Bağımsız karşılaştırma: MET Norway (Yr uygulamasının kaynağı) şimdiki sıcaklık ve YARININ en yüksek/en düşüğü.
 Future<(double?, double?, double?)> metno(GeoPoint2 p) async {
   try {
-    final r = await http.get(Uri.https('api.met.no', '/weatherapi/locationforecast/2.0/compact', {'lat': p.lat.toStringAsFixed(4), 'lon': p.lon.toStringAsFixed(4)}),
+    final r = await _http.get(Uri.https('api.met.no', '/weatherapi/locationforecast/2.0/compact', {'lat': p.lat.toStringAsFixed(4), 'lon': p.lon.toStringAsFixed(4)}),
         headers: {'User-Agent': 'skynav-ci-check/1.0'}).timeout(const Duration(seconds: 15));
     if (r.statusCode != 200) return (null, null, null);
     final ts = ((jsonDecode(r.body) as Map)['properties'] as Map)['timeseries'] as List;
@@ -65,6 +71,7 @@ Future<(double?, double?, double?)> metno(GeoPoint2 p) async {
 
 void main() {
   tearDownAll(() {
+    _http.close();
     final path = Platform.environment['LIVE_OUT'];
     if (path != null) File(path)..createSync(recursive: true)..writeAsStringSync(_out.toString());
   });
@@ -72,7 +79,7 @@ void main() {
   for (final p in cities) {
     test('canlı: ${p.name}', () async {
       final now = DateTime.now();
-      var s = await OpenMeteoService().fetch(p);
+      var s = await _om.fetch(p);
       final m = await MetarService().nearest(p).catchError((_) => null);
       final before = s.temp;
       final modelKind = WeatherEngine.analyze(s).kind;
@@ -99,7 +106,7 @@ void main() {
       log('sonraki saatler: ${[for (final h in next) '${h.time.hour.toString().padLeft(2, '0')}h ${f1(h.temp)}° %${f1(h.precipProb)}'].join(' | ')}');
       log('7 gun: ${[for (final d in s.daily.where((d) => !d.date.isBefore(DateTime(n.year, n.month, n.day))).take(7)) '${d.date.day}: ${f1(d.tMax)}/${f1(d.tMin)} %${f1(d.precipProb)}'].join(' | ')}');
       // günün genel ikonu ↔ Open-Meteo'nun ham günlük kodu (günün en kötü saati)
-      final raw = await http.get(Uri.https('api.open-meteo.com', '/v1/forecast', {
+      final raw = await _http.get(Uri.https('api.open-meteo.com', '/v1/forecast', {
         'latitude': p.lat.toStringAsFixed(4), 'longitude': p.lon.toStringAsFixed(4), 'daily': 'weather_code', 'timezone': 'auto', 'forecast_days': '7'}));
       final rawCodes = (((jsonDecode(raw.body) as Map)['daily'] as Map)['weather_code'] as List).map((e) => (e as num).toInt()).toList();
       final mine = [for (final d in s.daily.where((d) => !d.date.isBefore(DateTime(n.year, n.month, n.day))).take(7)) d.weatherCode];
@@ -152,8 +159,8 @@ void main() {
   test('canlı: Kahramanmaraş kar (yeni yöntem ↔ ham Open-Meteo)', () async {
     log('== KAHRAMANMARAS KAR ==');
     for (final p in maras) {
-      final s = await OpenMeteoService().fetch(p);
-      final raw = await http.get(Uri.https('api.open-meteo.com', '/v1/forecast', {
+      final s = await _om.fetch(p);
+      final raw = await _http.get(Uri.https('api.open-meteo.com', '/v1/forecast', {
         'latitude': p.lat.toStringAsFixed(4), 'longitude': p.lon.toStringAsFixed(4), 'daily': 'snowfall_sum,precipitation_sum,weather_code',
         'timezone': 'auto', 'forecast_days': '7'}));
       final rd = (jsonDecode(raw.body) as Map)['daily'] as Map;
@@ -198,7 +205,7 @@ void main() {
 
   test('canlı: kayıtlı veri şimdiye taşınır', () async {
     // gerçek yanıt, 2 saat önce kaydedilmiş gibi: rollForward şimdinin saatine taşımalı
-    final r = await http.get(Uri.https('api.open-meteo.com', '/v1/forecast', {
+    final r = await _http.get(Uri.https('api.open-meteo.com', '/v1/forecast', {
       'latitude': '37.5753', 'longitude': '36.9228', 'current': 'temperature_2m,apparent_temperature,is_day,weather_code',
       'hourly': 'temperature_2m,weather_code', 'daily': 'sunrise,sunset', 'timezone': 'auto',
     }));

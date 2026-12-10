@@ -396,6 +396,11 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   Arka plan görevi her çalışmada yeni nesne: `_seed` son veri dosyasındaki ensemble/model kıyasını kendi indirme
   zamanlarıyla (`ens_t`, `mm_t`; `_saveLast` yazar) önbelleğe alır. Turbo: saatte ≈ 470, arka plan: günde ≈ 2.100.
 - Test: snow_test "pahalı istekler aralıkla iner" (2 yenilemede ensemble/model kıyası 1 kez, başka yer hemen).
+- Canlı kontrolün (Deneme skynav-live) 3.10.0'dan sonra zaman aşımına düşmesinin nedeni UYGULAMA DEĞİL: GitHub
+  koşucusunda Dart'la her istek için yeni istemci açılınca ~6 sn'de 30–40 yeni bağlantıdan sonra Open-Meteo'nun üç ayrı
+  sunucusuna (OVH/Hetzner/netcup) istekler AYNI ANDA takılıyor, ~1 dk sonra düzeliyor; curl'le aynı sıra sorunsuz
+  (Deneme skynav_om_diag/dart.txt, yuk.txt; IPv6 yok, DNS yalnız IPv4). Uygulama tek istemci kullanır ve 15 dk'da bir
+  4 istek atar. test/live/live_api_test.dart artık uygulama gibi tek istemci + tek servis kullanır.
 
 ## 3.10.1+40 — Anlık ağ/sunucu hatasında kararlı kar tahmini
 - Canlı kontrol (GitHub, 10 Ara 15:29 ve 15:36 UTC): bazı Open-Meteo istekleri 12 sn'yi aştı (anlık; aynı dakikalarda ayrı hız
