@@ -193,9 +193,12 @@ class _PrecipDay extends StatelessWidget {
   const _PrecipDay({required this.day, required this.hours});
   @override
   Widget build(BuildContext context) {
-    final snow = day.snowSum >= .5;
+    // Karla karışık gün (yağışın çoğu yağmur): mm büyük yazılır, kar altta; yoksa karlı günde santim.
+    final mixed = day.snowSum >= .5 && day.precipSum > day.snowSum / .7 * 1.5 + .5;
+    final snow = day.snowSum >= .5 && !mixed;
     final peak = hours.isEmpty ? null : hours.reduce((a, b) => max(a.precip, a.snowfall * .7) >= max(b.precip, b.snowfall * .7) ? a : b);
     final has = peak != null && max(peak.precip, peak.snowfall * .7) >= .1;
+    final peakTxt = has ? 'en yoğun ${peak.time.hour.toString().padLeft(2, '0')}:00' : '';
     return Bento(
       color: kBentoBlue,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -209,7 +212,8 @@ class _PrecipDay extends StatelessWidget {
         const SizedBox(height: 8),
         SizedBox(height: 30, width: double.infinity, child: CustomPaint(painter: _MiniBars([for (final h in hours) max(h.precip, h.snowfall * .7)], kSnow))),
         const SizedBox(height: 6),
-        Text(has ? 'En yoğun ${peak.time.hour.toString().padLeft(2, '0')}:00' : 'Yağış beklenmiyor', style: _st(12, FontWeight.w600, kInkSoft)),
+        Text(mixed ? 'İçinde ${day.snowSum.toStringAsFixed(1)} cm kar' : has ? 'E${peakTxt.substring(1)}' : 'Yağış beklenmiyor',
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: _st(12, FontWeight.w600, kInkSoft)),
       ]),
     );
   }
