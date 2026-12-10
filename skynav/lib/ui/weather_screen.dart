@@ -551,11 +551,12 @@ class _Models extends StatelessWidget {
 
 /// Hava modelinin hangi ülkenin merkezinden geldiği (anlaşılır dil).
 String _modelHome(String k) => switch (_modelShort(k)) {
-      'ECMWF' => 'AVRUPA', 'GFS' => 'ABD', 'ICON' => 'ALMANYA', 'GEM' => 'KANADA', 'GOOGLE' => 'GOOGLE', final x => x,
+      'ECMWF' => 'AVRUPA', 'GFS' => 'ABD', 'ICON' => 'ALMANYA', 'GEM' => 'KANADA', 'UKMO' => 'İNGİLTERE', 'MÉTÉO-FRANCE' => 'FRANSA',
+      'GOOGLE' => 'GOOGLE', final x => x,
     };
 
 /// "ecmwf_ifs025" → "ECMWF".
-String _modelShort(String k) => k.split('_').first.toUpperCase();
+String _modelShort(String k) => switch (k.split('_').first) { 'meteofrance' => 'MÉTÉO-FRANCE', final x => x.toUpperCase() };
 
 class _MiniStat extends StatelessWidget {
   final String l, v;

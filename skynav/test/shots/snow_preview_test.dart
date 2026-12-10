@@ -59,10 +59,11 @@ Future<WeatherSnapshot?> load(String slug, GeoPoint2 p) async {
   if (f == null) return null;
   final em = _ens;
   if (ens != null && em != null) ens = _filterEns(ens, em.split(','));
+  http.Response ok(String b) => http.Response.bytes(utf8.encode(b), 200);
   final c = MockClient((r) async {
-    if (r.url.host == 'api.open-meteo.com' && r.url.queryParameters.containsKey('models')) return http.Response(mm ?? 'yok', mm == null ? 500 : 200);
-    if (r.url.host == 'api.open-meteo.com') return http.Response(f, 200);
-    if (r.url.host == 'ensemble-api.open-meteo.com' && ens != null) return http.Response(ens, 200);
+    if (r.url.host == 'api.open-meteo.com' && r.url.queryParameters.containsKey('models')) return mm == null ? http.Response('yok', 500) : ok(mm);
+    if (r.url.host == 'api.open-meteo.com') return ok(f);
+    if (r.url.host == 'ensemble-api.open-meteo.com' && ens != null) return ok(ens);
     return http.Response('yok', 404);
   });
   return OpenMeteoService(client: c).fetch(p);

@@ -23,7 +23,7 @@ class OpenMeteoService {
   final http.Client _client;
 
   static const _pressureLevels = [1000, 925, 850, 700, 500, 300];
-  static const _compareModels = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless'];
+  static const _compareModels = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'ukmo_seamless', 'meteofrance_seamless'];
   static const _ensembleModels = 'gfs_seamless,icon_seamless,ecmwf_ifs025';
 
   static const _currentVars = [
@@ -49,7 +49,10 @@ class OpenMeteoService {
 
   /// Sıcaklık ortak tahmininde modellerin ağırlığı ('best' = Open-Meteo'nun bölgeye en uygun yüksek
   /// çözünürlüklü seçimi). Çok modelli ortalama, tek modelden istatistiksel olarak daha isabetlidir.
-  static const blendWeights = {'best': .30, 'ecmwf_ifs025': .30, 'icon_seamless': .15, 'gfs_seamless': .15, 'gem_seamless': .10};
+  static const blendWeights = {
+    'best': .30, 'ecmwf_ifs025': .30, 'icon_seamless': .15, 'gfs_seamless': .15, 'gem_seamless': .10,
+    'ukmo_seamless': .15, 'meteofrance_seamless': .10,
+  };
 
   /// [save]: yanıt "son veri" dosyasına yazılsın mı (yalnızca ana ekran ve arka plan görevi; başka şehir sorguları yazmaz).
   Future<WeatherSnapshot> fetch(GeoPoint2 p, {bool save = false}) async {
