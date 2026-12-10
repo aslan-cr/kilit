@@ -23,16 +23,22 @@ class OpenMeteoService {
 
   final http.Client _client;
 
-  // Aynı yer için son sağlam model kıyası ve ensemble özeti (bu nesne yaşadıkça; ana ekran tek nesne kullanır).
-  // Bu iki istekten biri anlık düşerse kar miktarı/ihtimali bir yenilemeden diğerine zıplamasın (ör. %38 -> %64)
-  // diye en fazla [_reuseFor] eski gerçek veri kullanılır; modeller zaten 6-12 saatte bir güncellenir.
+  // Ensemble ve model kıyası pahalı ve seyrek değişir. Open-Meteo bir isteği değişken × üye sayısına göre sayar
+  // (ölçülen, X-RateLimit-Cost: ensemble 48,8, ana tahmin 6,8, model kıyası 3,6); ücretsiz sınır IP başına dakikada 600,
+  // saatte 5.000, günde 10.000. Yeni model koşuları 1–6 saatte bir gelir; bu yüzden aynı yer için ensemble en çok
+  // [ensEvery], model kıyası [modelsEvery] aralıkla indirilir, arada son sağlam veri kullanılır (turbo modda dakikada bir
+  // yenilemede bile günlük sınır dolmasın). İstek anlık düşerse de en fazla [_reuseFor] eski veri kullanılır ki kar
+  // ihtimali bir yenilemeden diğerine zıplamasın (ör. %38 -> %64). Önbellek bu nesne yaşadıkça tutulur (ana ekran tek
+  // nesne kullanır); arka plan görevi her çalışmada son veri dosyasından başlatır (bkz. [_seed]).
+  @visibleForTesting
+  static Duration ensEvery = const Duration(minutes: 60), modelsEvery = const Duration(minutes: 20);
   ({GeoPoint2 p, DateTime t, Map<String, dynamic> j})? _lastModels;
   ({GeoPoint2 p, DateTime t, EnsembleSummary e})? _lastEns;
   static const _reuseFor = Duration(hours: 3);
   static bool _samePlace(GeoPoint2 a, GeoPoint2 b) => (a.lat - b.lat).abs() < .01 && (a.lon - b.lon).abs() < .01;
-  bool _fresh(GeoPoint2 cached, DateTime t, GeoPoint2 p) {
+  static bool _youngerThan(GeoPoint2 cached, DateTime t, GeoPoint2 p, Duration max) {
     final age = DateTime.now().difference(t);
-    return _samePlace(cached, p) && !age.isNegative && age < _reuseFor;
+    return _samePlace(cached, p) && !age.isNegative && age < max;
   }
 
   /// GET + JSON; zaman aşımı, bağlantı kopması ya da sunucu hatasında (5xx) kısa bir aradan sonra bir kez daha dener.
@@ -82,6 +88,7 @@ class OpenMeteoService {
 
   /// [save]: yanıt "son veri" dosyasına yazılsın mı (yalnızca ana ekran ve arka plan görevi; başka şehir sorguları yazmaz).
   Future<WeatherSnapshot> fetch(GeoPoint2 p, {bool save = false}) async {
+    if (save) await _seed(p);
     final res = await Future.wait<Object?>([
       _get(_forecastUri(p)),
       _modelsSafe(p),
@@ -97,13 +104,17 @@ class OpenMeteoService {
   // ── Son veri önbelleği (dosya) ──────────────────────────────────────────
   static Future<File> _lastFile() async => File('${(await getApplicationSupportDirectory()).path}/wx_last.json');
 
-  static Future<void> _saveLast(GeoPoint2 p, List<Object?> res) async {
+  Future<void> _saveLast(GeoPoint2 p, List<Object?> res) async {
     try {
       final e = res[2] as EnsembleSummary, a = res[3] as _Air;
+      final le = _lastEns, lm = _lastModels;
       final body = jsonEncode({
         'v': 1, 't': DateTime.now().millisecondsSinceEpoch, 'p': p.toJson(), 'f': res[0], 'mm': res[1],
         'ens': [e.members, e.snowProb, e.rainProb], 'ensd': {for (final d in e.days.entries) d.key: [d.value.prob, d.value.lo, d.value.hi, d.value.mid]},
         'air': [a.pm10, a.pm25, a.dust],
+        // ensemble ve model kıyasının GERÇEK indirme zamanı (önbellekten geldiyse eski zamanı): [_seed] için
+        if (le != null && identical(le.e, e)) 'ens_t': le.t.millisecondsSinceEpoch,
+        if (lm != null && identical(lm.j, res[1])) 'mm_t': lm.t.millisecondsSinceEpoch,
       });
       final f = await _lastFile();
       final tmp = File('${f.path}.tmp');
@@ -122,16 +133,10 @@ class OpenMeteoService {
       final t = DateTime.fromMillisecondsSinceEpoch((j['t'] as num).toInt());
       final age = DateTime.now().difference(t);
       if (age.isNegative || age > maxAge) return null;
-      final e = j['ens'] as List, a = j['air'] as List;
-      final ed = asMap(j['ensd']);
+      final a = j['air'] as List;
       final snap = OpenMeteoService()._build(
         GeoPoint2.fromJson((j['p'] as Map).cast<String, dynamic>()), rollForward(asMap(j['f']), DateTime.now()), asMap(j['mm']),
-        EnsembleSummary(members: (e[0] as num).toInt(), snowProb: (e[1] as num).toDouble(), rainProb: (e[2] as num).toDouble(), days: {
-          for (final d in ed.entries)
-            if (d.value is List && (d.value as List).length >= 4)
-              d.key: EnsDay(prob: toD((d.value as List)[0]) ?? 0, lo: toD((d.value as List)[1]) ?? 0, hi: toD((d.value as List)[2]) ?? 0,
-                  mid: toD((d.value as List)[3]) ?? 0),
-        }),
+        _ensFromJson(j),
         _Air(pm10: (a[0] as num).toDouble(), pm25: (a[1] as num).toDouble(), dust: (a[2] as num).toDouble()),
         fetchedAt: t,
       );
@@ -139,6 +144,35 @@ class OpenMeteoService {
     } catch (_) {
       return null;
     }
+  }
+
+  static EnsembleSummary _ensFromJson(Map<String, dynamic> j) {
+    final e = j['ens'] as List;
+    final ed = asMap(j['ensd']);
+    return EnsembleSummary(members: (e[0] as num).toInt(), snowProb: (e[1] as num).toDouble(), rainProb: (e[2] as num).toDouble(), days: {
+      for (final d in ed.entries)
+        if (d.value is List && (d.value as List).length >= 4)
+          d.key: EnsDay(prob: toD((d.value as List)[0]) ?? 0, lo: toD((d.value as List)[1]) ?? 0, hi: toD((d.value as List)[2]) ?? 0,
+              mid: toD((d.value as List)[3]) ?? 0),
+    });
+  }
+
+  /// Arka plan görevi (ve uygulama açılışı) yeni nesneyle başlar: son veri dosyasındaki ensemble ve model kıyası
+  /// (aynı yer, kendi indirme zamanlarıyla) önbelleğe alınır ki pahalı istekler her 15 dakikada tekrarlanmasın.
+  Future<void> _seed(GeoPoint2 p) async {
+    if (_lastEns != null || _lastModels != null) return;
+    try {
+      final f = await _lastFile();
+      if (!await f.exists()) return;
+      final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      final fp = GeoPoint2.fromJson((j['p'] as Map).cast<String, dynamic>());
+      if (!_samePlace(fp, p)) return;
+      final et = toD(j['ens_t']), mt = toD(j['mm_t']);
+      final e = _ensFromJson(j);
+      if (et != null && e.members > 0) _lastEns = (p: fp, t: DateTime.fromMillisecondsSinceEpoch(et.toInt()), e: e);
+      final mm = asMap(j['mm']);
+      if (mt != null && asMap(mm['hourly']).isNotEmpty) _lastModels = (p: fp, t: DateTime.fromMillisecondsSinceEpoch(mt.toInt()), j: mm);
+    } catch (_) {}
   }
 
   /// Kayıtlı forecast yanıtını şimdiye taşır: "current" bloğu, saatlik seriden (iki saat arası doğrusal)
@@ -301,6 +335,8 @@ class OpenMeteoService {
   // ---------------------------------------------------------- yardımcı çağrılar
 
   Future<EnsembleSummary> _ensembleSafe(GeoPoint2 p) async {
+    final c = _lastEns;
+    if (c != null && _youngerThan(c.p, c.t, p, ensEvery)) return c.e; // yeni ensemble koşusu henüz yok sayılır: istek yok
     try {
       final e = summarizeEnsemble(asMap(await _get(_ensembleUri(p))), DateTime.now());
       if (e.members > 0) {
@@ -308,8 +344,7 @@ class OpenMeteoService {
         return e;
       }
     } catch (_) {}
-    final c = _lastEns;
-    return c != null && _fresh(c.p, c.t, p) ? c.e : const EnsembleSummary(members: 0, snowProb: 0, rainProb: 0);
+    return c != null && _youngerThan(c.p, c.t, p, _reuseFor) ? c.e : const EnsembleSummary(members: 0, snowProb: 0, rainProb: 0);
   }
 
   /// Ensemble üyelerinden (≈120 olası hava gidişatı) kar: her üyenin her saatine yerin yüksekliğinde kar payı ve
@@ -391,6 +426,8 @@ class OpenMeteoService {
   /// Model kıyas/ortak tahmin verisi; alınamazsa aynı yerin son sağlam yanıtı (≤ [_reuseFor]), o da yoksa boş
   /// (tek modelle devam edilir, uygulama durmaz). Eski yanıt saat saat zamana göre hizalanır.
   Future<Map<String, dynamic>> _modelsSafe(GeoPoint2 p) async {
+    final c = _lastModels;
+    if (c != null && _youngerThan(c.p, c.t, p, modelsEvery)) return c.j;
     try {
       final j = asMap(await _get(_modelsUri(p)));
       if (asMap(j['hourly']).isNotEmpty) {
@@ -398,8 +435,7 @@ class OpenMeteoService {
         return j;
       }
     } catch (_) {}
-    final c = _lastModels;
-    return c != null && _fresh(c.p, c.t, p) ? c.j : const <String, dynamic>{};
+    return c != null && _youngerThan(c.p, c.t, p, _reuseFor) ? c.j : const <String, dynamic>{};
   }
 
   Future<_Air> _airSafe(GeoPoint2 p) async {

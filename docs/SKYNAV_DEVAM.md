@@ -385,6 +385,18 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   yerde kalınır (sonradan kendiliğinden atlamaz).
 - Testler: test/place_switch_test.dart (ekranın yenilenmesi, "yükleniyor", art arda seçim, internet yokken, dağ ve ova).
 
+## 3.10.2+41 — Open-Meteo istek sınırı: pahalı istekler aralıkla
+- Ölçüm (GitHub, curl, yanıt başlıkları X-RateLimit-*): Open-Meteo her isteği değişken × üye sayısına göre sayar:
+  ensemble (3 model, 122 üye × 4 değişken) 48,8; ana tahmin 6,8; model kıyası (6 model) 3,6; hava kalitesi 1. Sınır IP başına
+  dakikada 600 (pencere 60 sn, sayaç API sunucusu başına ayrı), saatte 5.000, günde 10.000 (open-meteo.com/en/terms).
+  Aşınca hemen HTTP 429 + Retry-After döner (takılma değil). 3.10.0'da bir yenileme ≈ 60 çağrı: turbo (1 dk) saatte ≈ 3.600
+  → günlük sınır ~3 saatte dolar; arka plan (15 dk) tek başına günde ≈ 5.800.
+- lib/services/open_meteo_service.dart: aynı yer için ensemble en çok `ensEvery` (60 dk), model kıyası `modelsEvery` (20 dk)
+  aralıkla indirilir, arada son sağlam veri (yeni model koşuları zaten 1–6 saatte bir). Ana tahmin her yenilemede.
+  Arka plan görevi her çalışmada yeni nesne: `_seed` son veri dosyasındaki ensemble/model kıyasını kendi indirme
+  zamanlarıyla (`ens_t`, `mm_t`; `_saveLast` yazar) önbelleğe alır. Turbo: saatte ≈ 470, arka plan: günde ≈ 2.100.
+- Test: snow_test "pahalı istekler aralıkla iner" (2 yenilemede ensemble/model kıyası 1 kez, başka yer hemen).
+
 ## 3.10.1+40 — Anlık ağ/sunucu hatasında kararlı kar tahmini
 - Canlı kontrol (GitHub, 10 Ara 15:29 ve 15:36 UTC): bazı Open-Meteo istekleri 12 sn'yi aştı (anlık; aynı dakikalarda ayrı hız
   testinde tüm istekler < 1 sn: ana 17 KB, modeller 4,5 KB, ensemble 48 KB sıkıştırılmış; paralel tam yenileme ≈ 0,85 sn).

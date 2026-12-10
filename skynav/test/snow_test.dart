@@ -184,6 +184,14 @@ void main() {
 
   group('servis: anlık ağ/sunucu hatası (3.10.1)', () {
     test('modeller ve ensemble anlık düşerse aynı yer için son sağlam veri kullanılır; kar ihtimali zıplamaz', () async {
+      // her yenilemede yeniden indirilsin (aralık beklenmesin): yalnız hata davranışı sınanıyor
+      final (ens0, mod0) = (OpenMeteoService.ensEvery, OpenMeteoService.modelsEvery);
+      OpenMeteoService.ensEvery = Duration.zero;
+      OpenMeteoService.modelsEvery = Duration.zero;
+      addTearDown(() {
+        OpenMeteoService.ensEvery = ens0;
+        OpenMeteoService.modelsEvery = mod0;
+      });
       var ok = true;
       final calls = <String, int>{};
       final client = MockClient((r) async {
@@ -221,6 +229,37 @@ void main() {
       // yeni nesne (ör. arka plan görevi): önbellek yok
       final fresh = await OpenMeteoService(client: client).fetch(acc.p);
       expect(fresh.ensembleMembers, 0);
+    });
+
+    test('pahalı istekler (ensemble 48,8, model kıyası 3,6 çağrı) aynı yer için aralıkla iner; ana tahmin her yenilemede', () async {
+      expect(OpenMeteoService.ensEvery, const Duration(minutes: 60));
+      expect(OpenMeteoService.modelsEvery, const Duration(minutes: 20));
+      final calls = <String, int>{};
+      final client = MockClient((r) async {
+        final kind = r.url.host == 'ensemble-api.open-meteo.com'
+            ? 'ens'
+            : r.url.queryParameters.containsKey('models') ? 'mod' : r.url.host == 'api.open-meteo.com' ? 'ana' : 'diger';
+        calls[kind] = (calls[kind] ?? 0) + 1;
+        if (kind == 'ana') return http.Response(jsonEncode(forecastEvent(-3)), 200);
+        if (kind == 'mod') return http.Response(jsonEncode(modelsEvent(-3)), 200);
+        if (kind == 'ens') return http.Response(jsonEncode(ensembleEvent()), 200);
+        return http.Response('yok', 404);
+      });
+      final svc = OpenMeteoService(client: client);
+      final a = await svc.fetch(acc.p);
+      final b = await svc.fetch(acc.p); // ör. turbo: 1 dk sonra
+      expect(calls['ana'], 2);
+      expect(calls['mod'], 1);
+      expect(calls['ens'], 1);
+      expect(b.ensembleMembers, a.ensembleMembers);
+      expect(b.blendModels, a.blendModels);
+      final da = a.daily.firstWhere((d) => d.date == fri), db = b.daily.firstWhere((d) => d.date == fri);
+      expect(db.snowProb, da.snowProb);
+      expect(db.snowSum, closeTo(da.snowSum, 1e-9));
+      // başka yer: hemen indirilir
+      await svc.fetch(GeoPoint2(acc.p.lat + .5, acc.p.lon, name: 'Uzak'));
+      expect(calls['ens'], 2);
+      expect(calls['mod'], 2);
     });
 
     test('ana tahmin isteği anlık düşerse bir kez daha denenir; kalıcı hata (404) tekrar denenmez', () async {
