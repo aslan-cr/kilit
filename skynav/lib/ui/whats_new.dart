@@ -15,6 +15,7 @@ class WhatsNew extends StatelessWidget {
       'Kar mı yağmur mu, bulunduğun yüksekliğe göre: şehirde yağmur yağarken dağda kar ayrı gösterilir',
       'Kar miktarı tek model yerine birçok hava modelinin ortak tahmini; soğuk ve kuru karın kabarması da hesapta',
       'Her gün için kar ihtimali ve olası miktar (en az–en çok); güne dokununca kar saatleri ve kar çizgisi',
+      'İnternet ya da sunucu bir an takılırsa kar ihtimali zıplamaz: istek yeniden denenir, olmazsa son sağlam veri kullanılır',
     ]),
     (Icons.bolt_rounded, kWarn, kBentoPeach, 'Daha hızlı, canlı widget', [
       'Uygulama açılınca son hava durumu beklemeden ekranda; yenisi gelince sessizce değişir',

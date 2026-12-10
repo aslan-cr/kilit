@@ -385,6 +385,17 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
   yerde kalınır (sonradan kendiliğinden atlamaz).
 - Testler: test/place_switch_test.dart (ekranın yenilenmesi, "yükleniyor", art arda seçim, internet yokken, dağ ve ova).
 
+## 3.10.1+40 — Anlık ağ/sunucu hatasında kararlı kar tahmini
+- Canlı kontrol (GitHub, 10 Ara 15:29 ve 15:36 UTC): bazı Open-Meteo istekleri 12 sn'yi aştı (anlık; aynı dakikalarda ayrı hız
+  testinde tüm istekler < 1 sn: ana 17 KB, modeller 4,5 KB, ensemble 48 KB sıkıştırılmış; paralel tam yenileme ≈ 0,85 sn).
+  O anlık hatada ensemble düşen Kahramanmaraş için Cuma kar ihtimali %38 yerine %64 çıktı (yalnız 7 modelden) — zıplama.
+- lib/services/open_meteo_service.dart: `_get` zaman aşımı / bağlantı kopması / 5xx'te 0,7 sn sonra bir kez daha dener
+  (ana tahmin, modeller, ensemble; 4xx denenmez). `_modelsSafe` ve `_ensembleSafe` aynı yerin (±0,01°) son sağlam yanıtını
+  nesne yaşadıkça tutar, istek düşerse en fazla 3 saat eskisini kullanır (ana ekran tek nesne: WeatherRepository._om;
+  arka plan görevi her seferinde yeni nesne, önbelleksiz). Testler: test/snow_test.dart "anlık ağ/sunucu hatası" grubu.
+- Deneme: .github/workflows/skynav-om-diag.yml (Open-Meteo hız/boyut ölçümü), skynav-live.yml sonuç gönderiminde
+  pull --rebase yeniden deneme.
+
 ## 3.10.0+39 — Kar doğruluğu (kullanıcı: "Cuma kar var, cumadan önce tahminlerin doğruluğunu geliştirmemiz lazım")
 - Eski zayıflıklar: saatlik/günlük kar ve hava kodu tek modelden (Open-Meteo best_match = Türkiye'de ICON); Open-Meteo
   kar = kar suyu × 0,7 cm/mm (sabit) ve kar/yağmur ayrımı modelin IZGARA yüksekliğinde (dağlık Kahramanmaraş'ta ızgara ile

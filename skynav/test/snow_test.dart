@@ -182,6 +182,69 @@ void main() {
     });
   });
 
+  group('servis: anlık ağ/sunucu hatası (3.10.1)', () {
+    test('modeller ve ensemble anlık düşerse aynı yer için son sağlam veri kullanılır; kar ihtimali zıplamaz', () async {
+      var ok = true;
+      final calls = <String, int>{};
+      final client = MockClient((r) async {
+        final kind = r.url.host == 'ensemble-api.open-meteo.com'
+            ? 'ens'
+            : r.url.queryParameters.containsKey('models') ? 'mod' : r.url.host == 'api.open-meteo.com' ? 'ana' : 'diger';
+        calls[kind] = (calls[kind] ?? 0) + 1;
+        if (kind == 'ana') return http.Response(jsonEncode(forecastEvent(-3)), 200);
+        if (kind == 'mod') return ok ? http.Response(jsonEncode(modelsEvent(-3)), 200) : http.Response('bakim', 503);
+        if (kind == 'ens') {
+          if (ok) return http.Response(jsonEncode(ensembleEvent()), 200);
+          throw http.ClientException('bağlantı koptu');
+        }
+        return http.Response('yok', 404);
+      });
+      final svc = OpenMeteoService(client: client);
+      final a = await svc.fetch(acc.p);
+      final da = a.daily.firstWhere((d) => d.date == fri);
+      expect(a.ensembleMembers, 10);
+      ok = false;
+      calls.clear();
+      final b = await svc.fetch(acc.p);
+      final db = b.daily.firstWhere((d) => d.date == fri);
+      expect(calls['mod'], 2, reason: 'sunucu hatasında bir kez daha denenir');
+      expect(calls['ens'], 2, reason: 'bağlantı kopmasında bir kez daha denenir');
+      expect(b.ensembleMembers, a.ensembleMembers);
+      expect(b.blendModels, a.blendModels);
+      expect(db.snowProb, da.snowProb);
+      expect(db.snowSum, closeTo(da.snowSum, 1e-9));
+      expect(db.snowHi, closeTo(da.snowHi, 1e-9));
+      // başka yer: eski veri kullanılmaz (tek modelle devam)
+      final far = await svc.fetch(GeoPoint2(acc.p.lat + .5, acc.p.lon, name: 'Uzak'));
+      expect(far.ensembleMembers, 0);
+      expect(far.blendModels, lessThan(a.blendModels));
+      // yeni nesne (ör. arka plan görevi): önbellek yok
+      final fresh = await OpenMeteoService(client: client).fetch(acc.p);
+      expect(fresh.ensembleMembers, 0);
+    });
+
+    test('ana tahmin isteği anlık düşerse bir kez daha denenir; kalıcı hata (404) tekrar denenmez', () async {
+      var n = 0;
+      final flaky = MockClient((r) async {
+        if (r.url.host == 'api.open-meteo.com' && !r.url.queryParameters.containsKey('models')) {
+          n++;
+          return n == 1 ? http.Response('gecici', 502) : http.Response(jsonEncode(forecastEvent(-3)), 200);
+        }
+        return http.Response('yok', 404);
+      });
+      final s = await OpenMeteoService(client: flaky).fetch(acc.p);
+      expect(n, 2);
+      expect(s.hourly, isNotEmpty);
+      var m = 0;
+      final gone = MockClient((r) async {
+        if (r.url.host == 'api.open-meteo.com' && !r.url.queryParameters.containsKey('models')) m++;
+        return http.Response('yok', 404);
+      });
+      await expectLater(OpenMeteoService(client: gone).fetch(acc.p), throwsException);
+      expect(m, 1);
+    });
+  });
+
   test('ölçüm düzeltmesi sıcaklığı değiştirince saatin kar/yağmur kararı da yenilenir', () {
     final f = SnowPhase.fraction(-1, 95, modelRatio: 1);
     final h = HourPoint(time: now, temp: -1, precip: 2, snowfall: SnowPhase.snowCm(2, f, -1), windSpeed: 2, windDir: 0, cloud: 100,

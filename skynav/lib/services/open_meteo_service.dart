@@ -1,4 +1,5 @@
 // Open-Meteo tabanlı anlık görüntü (WeatherSnapshot) servisi. Saf Dart.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -21,6 +22,31 @@ class OpenMeteoService {
   OpenMeteoService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
+
+  // Aynı yer için son sağlam model kıyası ve ensemble özeti (bu nesne yaşadıkça; ana ekran tek nesne kullanır).
+  // Bu iki istekten biri anlık düşerse kar miktarı/ihtimali bir yenilemeden diğerine zıplamasın (ör. %38 -> %64)
+  // diye en fazla [_reuseFor] eski gerçek veri kullanılır; modeller zaten 6-12 saatte bir güncellenir.
+  ({GeoPoint2 p, DateTime t, Map<String, dynamic> j})? _lastModels;
+  ({GeoPoint2 p, DateTime t, EnsembleSummary e})? _lastEns;
+  static const _reuseFor = Duration(hours: 3);
+  static bool _samePlace(GeoPoint2 a, GeoPoint2 b) => (a.lat - b.lat).abs() < .01 && (a.lon - b.lon).abs() < .01;
+  bool _fresh(GeoPoint2 cached, DateTime t, GeoPoint2 p) {
+    final age = DateTime.now().difference(t);
+    return _samePlace(cached, p) && !age.isNegative && age < _reuseFor;
+  }
+
+  /// GET + JSON; zaman aşımı, bağlantı kopması ya da sunucu hatasında (5xx) kısa bir aradan sonra bir kez daha dener.
+  /// (Open-Meteo bazen tek bir isteği anlık bekletiyor; ikinci deneme genelde hemen döner.)
+  Future<dynamic> _get(Uri uri) async {
+    try {
+      return await getJson(_client, uri);
+    } catch (e) {
+      final transient = e is TimeoutException || e is http.ClientException || e is SocketException || '$e'.startsWith('Exception: HTTP 5');
+      if (!transient) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      return getJson(_client, uri);
+    }
+  }
 
   static const _pressureLevels = [1000, 925, 850, 700, 500, 300];
   static const _compareModels = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'ukmo_seamless', 'meteofrance_seamless'];
@@ -57,7 +83,7 @@ class OpenMeteoService {
   /// [save]: yanıt "son veri" dosyasına yazılsın mı (yalnızca ana ekran ve arka plan görevi; başka şehir sorguları yazmaz).
   Future<WeatherSnapshot> fetch(GeoPoint2 p, {bool save = false}) async {
     final res = await Future.wait<Object?>([
-      getJson(_client, _forecastUri(p)),
+      _get(_forecastUri(p)),
       _modelsSafe(p),
       _ensembleSafe(p),
       _airSafe(p),
@@ -276,10 +302,14 @@ class OpenMeteoService {
 
   Future<EnsembleSummary> _ensembleSafe(GeoPoint2 p) async {
     try {
-      return summarizeEnsemble(asMap(await getJson(_client, _ensembleUri(p))), DateTime.now());
-    } catch (_) {
-      return const EnsembleSummary(members: 0, snowProb: 0, rainProb: 0);
-    }
+      final e = summarizeEnsemble(asMap(await _get(_ensembleUri(p))), DateTime.now());
+      if (e.members > 0) {
+        _lastEns = (p: p, t: DateTime.now(), e: e);
+        return e;
+      }
+    } catch (_) {}
+    final c = _lastEns;
+    return c != null && _fresh(c.p, c.t, p) ? c.e : const EnsembleSummary(members: 0, snowProb: 0, rainProb: 0);
   }
 
   /// Ensemble üyelerinden (≈120 olası hava gidişatı) kar: her üyenin her saatine yerin yüksekliğinde kar payı ve
@@ -358,9 +388,18 @@ class OpenMeteoService {
     return any && p3 >= .1 ? math.min(1.0, s3 / SnowPhase.omCmPerMm / p3) : null;
   }
 
-  /// Model kıyas/ortak tahmin verisi; alınamazsa boş (tek modelle devam edilir, uygulama durmaz).
+  /// Model kıyas/ortak tahmin verisi; alınamazsa aynı yerin son sağlam yanıtı (≤ [_reuseFor]), o da yoksa boş
+  /// (tek modelle devam edilir, uygulama durmaz). Eski yanıt saat saat zamana göre hizalanır.
   Future<Map<String, dynamic>> _modelsSafe(GeoPoint2 p) async {
-    try { return asMap(await getJson(_client, _modelsUri(p))); } catch (_) { return const <String, dynamic>{}; }
+    try {
+      final j = asMap(await _get(_modelsUri(p)));
+      if (asMap(j['hourly']).isNotEmpty) {
+        _lastModels = (p: p, t: DateTime.now(), j: j);
+        return j;
+      }
+    } catch (_) {}
+    final c = _lastModels;
+    return c != null && _fresh(c.p, c.t, p) ? c.j : const <String, dynamic>{};
   }
 
   Future<_Air> _airSafe(GeoPoint2 p) async {
