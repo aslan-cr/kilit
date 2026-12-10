@@ -390,6 +390,8 @@ class DailyBlock extends StatelessWidget {
     final lo = days.map((d) => d.tMin).reduce(min), hi = days.map((d) => d.tMax).reduce(max);
     // kar aralığı ("12–25 cm") sığsın diye: karlı gün varsa yağış sütunu genişler
     final double amtW = days.any((d) => _amount(d).length > 5) ? 50 : 40;
+    // "−10°" gibi üç haneli değerler alt satıra kaymasın
+    final double loW = days.any((d) => deg(d.tMin).length > 3) ? 40 : 32, hiW = days.any((d) => deg(d.tMax).length > 3) ? 38 : 30;
     return LayoutBuilder(builder: (context, c) {
     final double g = c.maxWidth < 300 ? 6 : 10; // dar ekranda sütun araları daralır
     return Bento(
@@ -413,11 +415,13 @@ class DailyBlock extends StatelessWidget {
                 FittedBox(fit: BoxFit.scaleDown, child: Text(_amount(days[i]), textAlign: TextAlign.center, maxLines: 1, style: _st(11, FontWeight.w700, kSnow, h: 1.15))),
             ])),
             SizedBox(width: g),
-            SizedBox(width: 32, child: Text(deg(days[i].tMin), textAlign: TextAlign.right, style: _st(15, FontWeight.w500, kInkSoft))),
+            SizedBox(width: loW, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight,
+                child: Text(deg(days[i].tMin), maxLines: 1, style: _st(15, FontWeight.w500, kInkSoft)))),
             SizedBox(width: g),
             Expanded(child: _Range(lo: lo, hi: hi, a: days[i].tMin, b: days[i].tMax)),
             SizedBox(width: g),
-            SizedBox(width: 30, child: Text(deg(days[i].tMax), style: _st(15, FontWeight.w700, kInk))),
+            SizedBox(width: hiW, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                child: Text(deg(days[i].tMax), maxLines: 1, style: _st(15, FontWeight.w700, kInk)))),
             if (onDay != null) const Icon(Icons.chevron_right_rounded, size: 18, color: kInkFaint),
           ]))),
         ],

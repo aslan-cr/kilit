@@ -384,3 +384,35 @@ Kullanıcı (RSA): Türkçe, kısa ve samimi konuş; teknik değil, tasarıma ç
 - Geçişte ekranın üstünde "X yükleniyor…"; geçilemezse (internet yok, veri tutarsız) kısa açıklama 8 sn görünür ve ekrandaki
   yerde kalınır (sonradan kendiliğinden atlamaz).
 - Testler: test/place_switch_test.dart (ekranın yenilenmesi, "yükleniyor", art arda seçim, internet yokken, dağ ve ova).
+
+## 3.10.0+39 — Kar doğruluğu (kullanıcı: "Cuma kar var, cumadan önce tahminlerin doğruluğunu geliştirmemiz lazım")
+- Eski zayıflıklar: saatlik/günlük kar ve hava kodu tek modelden (Open-Meteo best_match = Türkiye'de ICON); Open-Meteo
+  kar = kar suyu × 0,7 cm/mm (sabit) ve kar/yağmur ayrımı modelin IZGARA yüksekliğinde (dağlık Kahramanmaraş'ta ızgara ile
+  gerçek yükseklik yüzlerce metre farklı); ensemble kar ihtimali yalnız sonraki 24 saat.
+- lib/engine/snow_phase.dart: kar payı f = sig(b0 + bT·T + bRH·RH + bR·logit(r)). T, RH: modellerin ağırlıklı ortalaması
+  (Open-Meteo sıcaklığı 90 m DEM'e, yani yerin gerçek yüksekliğine indirger); r: modellerin kendi kar/yağmur ayrımı
+  (±1 saat pencerede kar suyu / yağış, ağırlıklı; logit .02–.98). Modeller kuruysa yalnız T+RH. f ≥ .65 kar, ≤ .30
+  yağmur, arası karla karışık (WMO 68/69, ikon sleet; day_code'da karışık gün, obs_weather'da METAR RASN → 68/69).
+  Kar santimi = yağış × f × sıcaklığa bağlı oran (1 °C .7, 0 °C .85, −2 °C 1,0, −5 °C 1,2, −10 °C 1,5 cm/mm).
+  Kar çizgisi = yer + (T − T50(RH)) / 0,0065 (günlük, yağışla ağırlıklı).
+- open_meteo_service._build: kaynaklar 'best' + ECMWF IFS 0,25°, GFS, ICON, GEM, UKMO, Météo-France (blendWeights; UKMO
+  .15, Météo-France .10 yeni). Saatlik T/RH/yağış ağırlıklı ortalama; kar payı, santim ve saat kodu yeniden kurulur.
+  Yağış ikonu için çoğunluk: kaynakların ağırlıkça ≥ %40'ı ≥ 0,1 mm görmeli ya da ortalama ≥ 0,3 mm. Günlük toplamlar
+  saatlikten (≥ 12 saat varsa). Şimdiki kar, 15 dk yağış (nowcast) ve HourPoint.withTemp (METAR/Google sıcaklık
+  düzeltmesi) aynı kar payını kullanır. fetchLite (Yerlerim) aynı yöntem, tek modelle.
+- Günlük kar ihtimali (DayPoint.snowProb): ensemble (ECMWF ENS 51 + NOAA GEFS 31 + ICON-EPS 40 = 122 üye; her üyenin her
+  saatine aynı yöntem) en az 1 cm kar gören üye oranı × .7 + deterministik modellerin uyumu × .3. Aralık snowLo–snowHi:
+  ensemble %10–%90 (yoksa modellerin en azı–en çoğu); ortak tahmin her zaman aralığın içinde. Ensemble çok modelli
+  yanıtta anahtarlar: precipitation_member01_ncep_gefs_seamless, ..._icon_seamless_eps, ..._ecmwf_ifs025_ensemble.
+- Arayüz: 7 günlük listede karlı günde kar ihtimali ve "2–9 cm" (soğuk günde "−10°" taşmasın diye sütun genişler);
+  gün detayında "Kar" bölümü (SnowDayBlock: ihtimal, aralık, kar/karla karışık/yağmur saatleri, kar çizgisi ve yerin
+  yüksekliği; yağışlı günde kar çizgisi yerin ≤ 400 m üstündeyse de görünür). Uyarı: "24 saat içinde kar ihtimali %X".
+  Model kıyasında UKMO (İNGİLTERE) ve MÉTÉO-FRANCE (FRANSA).
+@@KALIBRASYON@@
+- Deneme Atölyesi: .github/scripts/skynav_snow.py. skynav-snow-quick.yml (SNOW_PARTS=1: model adları, ham yanıtlar
+  skynav_snow_q/ham/*.json.gz, cuma.txt), skynav-snow-cal.yml (8 paralel iş: METAR + historical-forecast, istasyonun
+  gerçek yüksekliğiyle; son iş birleştirip değerlendirir → skynav_snow_cal/rapor.txt). Tek iş (skynav-snow.yml) 75 dk
+  sınırına takıldı (Open-Meteo geçmiş istekleri yavaştı).
+- Testler: test/snow_test.dart; test/shots/snow_preview_test.dart (SNOW_RAW_DIR=.../skynav_snow_q/ham
+  ENS_MODELS=gefs_seamless,icon_seamless_eps,ecmwf_ifs025_ensemble SHOTS_DIR=... ile gerçek yanıtlarla özet ve ekranlar).
+  Canlı test: 'canlı: Kahramanmaraş kar (yeni yöntem ↔ ham Open-Meteo)'.

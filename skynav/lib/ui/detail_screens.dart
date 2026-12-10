@@ -61,7 +61,7 @@ class DayDetailScreen extends StatelessWidget {
       appBar: AppBar(title: Text(title)),
       body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 40), children: [
         _DayHeader(day: day, hours: hours),
-        if (SnowDayBlock.shows(day)) ...[gap, SnowDayBlock(day: day, hours: hours, s: s)],
+        if (SnowDayBlock.shows(day, elev: s.gridElevation)) ...[gap, SnowDayBlock(day: day, hours: hours, s: s)],
         if (hours.length > 2) ...[gap, HourlyBlock(hours: hours, fromNow: false, google: s.googleUsed, onHour: (h) => showHourSheet(context, h))],
         gap,
         BentoRow(height: rowH, left: _PrecipDay(day: day, hours: hours), right: _WindDay(day: day, hours: hours)),
@@ -112,7 +112,9 @@ class SnowDayBlock extends StatelessWidget {
   final DayPoint day; final List<HourPoint> hours; final WeatherSnapshot s;
   const SnowDayBlock({super.key, required this.day, required this.hours, required this.s});
 
-  static bool shows(DayPoint d) => DailyBlock.snowDay(d) || (d.snowProb.isFinite && d.snowProb >= 15);
+  /// Karlı gün, kar ihtimali ≥ %15 ya da yağışlı günde kar çizgisi yerin en fazla 400 m üstünde (şehirde yağmur, tepede kar).
+  static bool shows(DayPoint d, {double? elev}) => DailyBlock.snowDay(d) || (d.snowProb.isFinite && d.snowProb >= 15) ||
+      (elev != null && d.precipSum >= 1 && d.snowLevel.isFinite && d.snowLevel < elev + 400);
 
   /// Ardışık saat grupları: (tür, ilk saat, son saat). Tek saatlik kısa kesintiler birleştirilmez; en fazla 4 grup.
   static List<(String, DateTime, DateTime)> segments(List<HourPoint> hs) {
