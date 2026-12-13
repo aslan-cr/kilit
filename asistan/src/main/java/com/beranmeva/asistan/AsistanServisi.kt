@@ -292,15 +292,18 @@ class AsistanServisi : AccessibilityService() {
         durum(Durum.YAPIYOR)
         var pin = SesliKilit.dogrula(this, ilk)
         // "Kilidi aç" gibi şifresiz söz (en olası tahminde 3'ten az rakam): şifreyi sor
+        val desen = SesliKilit.desen(this)
+        val ne = if (desen) "Desenini" else "Şifreni"
         if (pin == null && (ilk.firstOrNull()?.length ?: 0) < 3 && KulakServisi.ornek != null && !iptal) {
-            ses.soyle("Şifreni söyle", bekle = true)
+            ses.soyle("$ne söyle", bekle = true)
             if (iptal) return
-            pin = dinle("Şifreni söyle")?.sifreAdaylari?.let { SesliKilit.dogrula(this, it) }
+            pin = dinle("$ne söyle")?.sifreAdaylari?.let { SesliKilit.dogrula(this, it) }
         }
         if (iptal) return
         if (pin == null) {
-            anlat("Şifreyi anlayamadım")
-            ses.soyle("Şifreyi anlayamadım. Telefon kilitlenmesin diye denemedim, tekrar söyler misin?")
+            val o = if (desen) "Deseni" else "Şifreyi"
+            anlat("$o anlayamadım")
+            ses.soyle("$o anlayamadım. Telefon kilitlenmesin diye denemedim, tekrar söyler misin?")
             return
         }
         anlat("Kilit açılıyor…")
@@ -308,12 +311,13 @@ class AsistanServisi : AccessibilityService() {
         when (try { SesliKilit.gir(this, pin) } catch (_: Exception) { SesliKilit.Sonuc.OLMADI }) {
             SesliKilit.Sonuc.ACILDI -> anlat("Kilit açıldı")
             SesliKilit.Sonuc.EKRAN_YOK -> {
-                anlat("Şifre ekranını bulamadım")
-                ses.soyle("Şifre ekranını bulamadım. Ekranı yukarı kaydırıp tekrar söyler misin?")
+                val o = if (desen) "Desen" else "Şifre"
+                anlat("$o ekranını bulamadım")
+                ses.soyle("$o ekranını bulamadım. Ekranı yukarı kaydırıp tekrar söyler misin?")
             }
             SesliKilit.Sonuc.OLMADI -> {
                 anlat("Kilit açılmadı")
-                ses.soyle("Şifreyi girdim ama kilit açılmadı.")
+                ses.soyle(if (desen) "Deseni çizdim ama kilit açılmadı." else "Şifreyi girdim ama kilit açılmadı.")
             }
         }
     }

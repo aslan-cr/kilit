@@ -224,7 +224,7 @@ Yeniden üretmek için: `npm i meshoptimizer` sonra `node organlar/tools/bake-fe
 - **Yıkım Ustası 1.3:** çim, şantiye toprağı ve beton tabla gerçek zemin fotoğrafları oldu (`yikimustasi/src/main/assets/dokular.js`). Kaynak: ambientCG Ground037, Ground054, Concrete034 (CC0).
 - Fotoğraf dosyası yüklenemezse iki uygulama da eski üretilmiş dokulara döner.
 
-## Sesli Asistan (asistan, v1.4)
+## Sesli Asistan (asistan, v1.5)
 Gemini ile çalışan sesli asistan. "Asistan" dersin (ya da ekranın kenarındaki mikrofon balonuna dokunursun) ve ne istediğini
 söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygulama açar ve sesli cevap verir.
 - **Kurulum:** uygulamayı aç, (1) Google AI Studio'dan aldığın Gemini anahtarını yapıştır, (2) mikrofon izni ver,
@@ -264,7 +264,13 @@ söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygul
   "on iki otuz dört"); bu kayıt Gemini'ye gitmez. Tanıyıcının en olası 30 tahmininden izle tutan girilir, tutmayan hiç
   denenmez (espeak denemesinde "dokuz" yüksek güvenle "dört" duyulmuştu; yanlış deneme telefonu kilitler). Tuş takımı
   erişilebilirlik ile bulunur (gerekirse ekran uyandırılır ve yukarı kaydırılır), Aile Kilidi'ne ve arama ekranlarına
-  dokunulmaz. Yalnızca PIN; desen desteklenmez.
+  dokunulmaz.
+- **Desenle de (v1.5):** desen noktaları 1 2 3 / 4 5 6 / 7 8 9 diye sayılır; "Asistan, desen bir iki üç altı dokuz" denince
+  desen kilit ekranına tek bir parmak hareketiyle çizilir. Ayarlarda desen bir kez 3x3 alana çizilip kaydedilir (yalnızca
+  izi saklanır; söylenecek sayılar kaydederken bir kez gösterilir). Android'deki gibi iki noktanın tam ortasındaki nokta
+  kendiliğinden eklenir ("bir üç" = 1-2-3). Desen alanı kimliği (`lockPatternView`) ya da "Desen alanı" açıklamasıyla
+  bulunur; yanlış yere çizilmesin diye yalnızca geniş ve kareye yakın alan kabul edilir, noktalar alanın 3x3 eşit
+  karelerinin ortası sayılır.
 - **Kullanım:** balona dokun ve konuş; çalışırken dokunursan durur. Sürükleyerek taşınır, uzun basınca ayarlar açılır.
   Gezinme çubuğundaki erişilebilirlik düğmesi de asistanı başlatır. Gürültüde "Klavye" ile yazarak da söylenebilir.
 - **Neler yapar:** uygulama açma, dokunma/yazma/kaydırma, ekrandakini okuma, alarm ve zamanlayıcı, fener, ses düzeyi,

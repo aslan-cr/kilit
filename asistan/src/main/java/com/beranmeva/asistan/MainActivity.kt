@@ -251,8 +251,9 @@ class MainActivity : Activity() {
         val kK = kart("Kilidi sesle aç")
         kK.addView(yazi("Telefon kilitliyken “Asistan, şifre bir iki üç dört” de; asistan şifreni kilit ekranına girer. " +
             "“Asistan, kilidi aç” dersen şifreni sorar. Rakamları tek tek ya da ikişer (“on iki otuz dört”) söyleyebilirsin. " +
-            "Sürekli dinleme açık olmalı; ekran kapalıyken açmak için “Ekran kapalıyken de dinle” de açık olmalı. " +
-            "Yalnızca rakamlı şifrede (PIN) çalışır, desende çalışmaz."))
+            "Desen kullanıyorsan noktaları say: üst sıra 1 2 3, orta 4 5 6, alt 7 8 9; “Asistan, desen bir iki üç altı dokuz” " +
+            "de, asistan deseni çizer. Sürekli dinleme açık olmalı; ekran kapalıyken açmak için “Ekran kapalıyken de dinle” " +
+            "de açık olmalı."))
         kK.addView(yazi("Şifren telefona açık hâlde kaydedilmez: Android'in güvenli anahtar deposundaki bir anahtarla " +
             "alınmış izi saklanır, uygulama şifreni bilmez; girebilmesi için senin söylemen gerekir. Söylediğin sayılar " +
             "telefonun içinde tanınır, Gemini'ye ya da internete gitmez. Yanlış duyarsa hiç denemez (yanlış denemeler " +
@@ -263,6 +264,7 @@ class MainActivity : Activity() {
         kilitGiris.setSingleLine()
         kilitGiris.layoutParams = lp(8)
         kK.addView(kilitGiris)
+        kK.addView(yazi("Rakamlı şifre (PIN):", 14f, 0xFF1E1B4B.toInt()))
         kK.addView(dugme("Şifreyi kaydet ve aç", MOR) {
             val pin = kilitGiris.text.toString().trim()
             kilitGiris.setText("")
@@ -272,6 +274,28 @@ class MainActivity : Activity() {
                 toast(if (ok) "Kilidi sesle açma açıldı" else "Kaydedilemedi (telefonun güvenli anahtar deposu açılamadı)")
             }
             kilitDurumunuYaz()
+        })
+        kK.addView(yazi("Ya da desen: kilit desenini aşağıya çiz.", 14f, 0xFF1E1B4B.toInt()))
+        val desen = DesenGorunumu(this)
+        val desenLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        desenLp.gravity = Gravity.CENTER_HORIZONTAL
+        desenLp.topMargin = dp(8)
+        desen.layoutParams = desenLp
+        desen.background = yuvarlak(0xFFF1F5F9.toInt(), 14)
+        kK.addView(desen)
+        kK.addView(dugme("Deseni kaydet ve aç", MOR) {
+            val sira = SesliKilit.desenSirasi(desen.sira)
+            desen.temizle()
+            if (sira == null) { toast("Desen en az 4 noktadan oluşmalı"); return@dugme }
+            val ok = try { SesliKilit.kaydet(this, sira, desen = true) } catch (_: Exception) { false }
+            if (!ok) { toast("Kaydedilemedi (telefonun güvenli anahtar deposu açılamadı)"); return@dugme }
+            kilitDurumunuYaz()
+            AlertDialog.Builder(this)
+                .setTitle("Desen kaydedildi")
+                .setMessage("Telefon kilitliyken şöyle de:\n\n“Asistan, desen ${SesliKilit.okunus(sira)}”\n\n" +
+                    "Uygulama bu sırayı saklamaz (yalnızca izini saklar), bir daha gösteremez.")
+                .setPositiveButton("Tamam", null)
+                .show()
         })
         kK.addView(dugme("Kapat (kaydı sil)", MOR, dolu = false) {
             try { SesliKilit.sil(this) } catch (_: Exception) { }
@@ -348,7 +372,8 @@ class MainActivity : Activity() {
 
     private fun kilitDurumunuYaz() {
         val n = try { if (SesliKilit.kayitli(this)) SesliKilit.uzunluk(this) else 0 } catch (_: Exception) { 0 }
-        if (n > 0) { kilitDurum.text = "✓ Açık ($n haneli şifre kayıtlı)"; kilitDurum.setTextColor(YESIL) }
+        val tur = try { if (SesliKilit.desen(this)) "$n noktalı desen" else "$n haneli şifre" } catch (_: Exception) { "" }
+        if (n > 0) { kilitDurum.text = "✓ Açık ($tur kayıtlı)"; kilitDurum.setTextColor(YESIL) }
         else { kilitDurum.text = "Kapalı"; kilitDurum.setTextColor(GRI) }
     }
 

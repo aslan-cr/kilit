@@ -29,7 +29,8 @@ import javax.crypto.SecretKey
 
 /**
  * Kilidi sesle açma: telefon şifreyle kilitliyken "Asistan, şifre bir iki üç dört" denince şifreyi kilit
- * ekranına girer.
+ * ekranına girer. Desen kilidinde noktalar 1 2 3 / 4 5 6 / 7 8 9 diye sayılır: "Asistan, desen bir iki üç altı
+ * dokuz" denince desen ekrana çizilir.
  *
  * - Şifre telefona açık hâlde kaydedilmez. Kullanıcı ayarlarda bir kez girer; yalnızca Android'in güvenli
  *   anahtar deposundaki (dışarı çıkarılamayan) bir anahtarla alınmış izi (HMAC) saklanır. Uygulama şifreyi
@@ -43,6 +44,7 @@ object SesliKilit {
     private const val ANAHTAR = "asistan_sesli_kilit"
     private const val IZ = "kilitIzi"
     private const val UZUNLUK = "kilitUzunluk"
+    private const val TUR = "kilitTuru"
     private val TR = Locale("tr", "TR")
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("asistan", Context.MODE_PRIVATE)
@@ -51,23 +53,31 @@ object SesliKilit {
 
     fun uzunluk(c: Context): Int = p(c).getInt(UZUNLUK, 0)
 
+    /** Kayıtlı kilit desen mi (değilse PIN). */
+    fun desen(c: Context): Boolean = p(c).getString(TUR, "pin") == "desen"
+
     /** Telefon şifreyle kilitli ve kilit ekranı gösteriliyor mu (ekran kapalıyken de doğru döner). */
     fun kilitli(c: Context): Boolean {
         val km = c.getSystemService(KeyguardManager::class.java) ?: return false
         return km.isKeyguardLocked && km.isKeyguardSecure
     }
 
-    /** Şifrenin izini saklar (şifrenin kendisini değil). */
-    fun kaydet(c: Context, sifre: String): Boolean {
-        if (sifre.length !in 4..16 || !sifre.all { it in '0'..'9' }) return false
+    /**
+     * Şifrenin (ya da desenin nokta sırasının) izini saklar, kendisini değil.
+     * desen=true ise sifre "12369" gibi nokta sırasıdır.
+     */
+    fun kaydet(c: Context, sifre: String, desen: Boolean = false): Boolean {
+        val s = if (desen) desenSirasi(sifre) ?: return false else sifre
+        if (!desen && (s.length !in 4..16 || !s.all { it in '0'..'9' })) return false
         sil(c)
-        val iz = iz(sifre, yeniAnahtar())
-        p(c).edit().putString(IZ, Base64.encodeToString(iz, Base64.NO_WRAP)).putInt(UZUNLUK, sifre.length).apply()
+        val iz = iz(s, yeniAnahtar())
+        p(c).edit().putString(IZ, Base64.encodeToString(iz, Base64.NO_WRAP)).putInt(UZUNLUK, s.length)
+            .putString(TUR, if (desen) "desen" else "pin").apply()
         return true
     }
 
     fun sil(c: Context) {
-        p(c).edit().remove(IZ).remove(UZUNLUK).apply()
+        p(c).edit().remove(IZ).remove(UZUNLUK).remove(TUR).apply()
         try { depo().deleteEntry(ANAHTAR) } catch (_: Exception) { }
     }
 
@@ -76,8 +86,10 @@ object SesliKilit {
         val kayit = p(c).getString(IZ, null) ?: return null
         val beklenen = try { Base64.decode(kayit, Base64.NO_WRAP) } catch (_: Exception) { return null }
         val n = uzunluk(c)
+        val d = desen(c)
         val k = try { depo().getKey(ANAHTAR, null) as? SecretKey } catch (_: Exception) { null } ?: return null
-        for (a in adaylar.distinct()) {
+        val liste = if (d) adaylar.mapNotNull { desenSirasi(it) } else adaylar
+        for (a in liste.distinct()) {
             if (a.length != n) continue
             if (MessageDigest.isEqual(iz(a, k), beklenen)) return a
         }
@@ -98,6 +110,35 @@ object SesliKilit {
         return m.doFinal(sifre.toByteArray(Charsets.US_ASCII))
     }
 
+    /**
+     * İki nokta arasındaki düz çizgi bir noktanın tam üstünden geçiyorsa (1→3, 1→9 gibi) o nokta (Android'deki
+     * gibi kendiliğinden eklenir); yoksa null. Noktalar 1-9.
+     */
+    fun araNokta(a: Int, b: Int): Int? {
+        if (a == b) return null
+        val ra = (a - 1) / 3; val ca = (a - 1) % 3
+        val rb = (b - 1) / 3; val cb = (b - 1) % 3
+        if ((ra + rb) % 2 != 0 || (ca + cb) % 2 != 0) return null
+        return (ra + rb) / 2 * 3 + (ca + cb) / 2 + 1
+    }
+
+    /**
+     * Söylenen/çizilen nokta sırasını Android'in çizeceği hâle getirir: atlanan ara noktalar eklenir.
+     * Geçersizse (0, tekrar eden nokta, 4'ten az nokta) null. "13" + "69" → 1-2-3-6-9.
+     */
+    fun desenSirasi(s: String): String? {
+        val l = ArrayList<Int>()
+        for (ch in s) {
+            if (ch !in '1'..'9') return null
+            val d = ch - '0'
+            if (d in l) return null
+            val ara = l.lastOrNull()?.let { araNokta(it, d) }
+            if (ara != null && ara !in l) l.add(ara)
+            l.add(d)
+        }
+        return if (l.size >= 4) l.joinToString("") else null
+    }
+
     // ---------------- Söylenen şifreyi anlama (telefonun içinde) ----------------
 
     private val RAKAM = mapOf(
@@ -109,12 +150,18 @@ object SesliKilit {
         "altmış" to '6', "yetmiş" to '7', "seksen" to '8', "doksan" to '9',
     )
     /** Bunlardan biri söylendiyse sayı anlaşılmasa da şifre isteniyor demektir. */
-    private val SIFRE_SOZU = setOf("şifre", "şifremi", "şifreyi", "parola", "kilit", "kilidi")
+    private val SIFRE_SOZU = setOf("şifre", "şifremi", "şifreyi", "parola", "kilit", "kilidi", "desen")
     private val DIGER = listOf(
-        "şifre", "şifremi", "şifreyi", "parola", "kilit", "kilidi", "aç", "açar", "mısın", "telefonun", "telefonu",
-        "ekranın", "ekranı", "lütfen",
+        "şifre", "şifremi", "şifreyi", "parola", "kilit", "kilidi", "desen", "çiz", "aç", "açar", "mısın", "telefonun",
+        "telefonu", "ekranın", "ekranı", "lütfen",
     )
     private const val ALTERNATIF = 30
+
+    /** "12369" → "bir, iki, üç, altı, dokuz" (kullanıcıya ne söyleyeceğini göstermek için). */
+    fun okunus(sira: String): String {
+        val ad = RAKAM.entries.associate { it.value to it.key }
+        return sira.mapNotNull { ad[it] }.joinToString(", ")
+    }
 
     /** Sözdeki sayıları rakamlara çevirir: "bir iki üç dört" → 1234, "on iki otuz dört" → 1234, "yirmi" → 20. */
     fun rakamlar(sozler: List<String>): String {
@@ -136,7 +183,7 @@ object SesliKilit {
 
     /**
      * Tanıyıcının tahmin metinlerinden aday şifreler (en olasıdan başlayarak). Şifre söylenmiş gibi değilse
-     * (en olası tahminde 3'ten az sayı ve "şifre/kilit" sözü yok) null: istek her zamanki gibi işlenir.
+     * (en olası üç tahminde de 3'ten az sayı ve "şifre/desen/kilit" sözü yok) null: istek her zamanki gibi işlenir.
      */
     fun adaylar(metinler: List<String>, uyandirma: List<String>): List<String>? {
         if (metinler.isEmpty()) return null
@@ -146,9 +193,11 @@ object SesliKilit {
             for (i in 0..k.size - n) if (n > 0 && (0 until n).all { k[i + it] == uyandirma[it] }) return k.drop(i + n)
             return k
         }
-        val ilk = sonrasi(metinler[0])
-        val sayi = ilk.count { it in RAKAM || it in ONLAR }
-        if (sayi < 3 && ilk.none { it in SIFRE_SOZU }) return null
+        // Şifre/desen söylendi mi: en olası üç tahminden birinde 3 sayı ya da "şifre/desen/kilit" sözü var mı
+        val istendi = metinler.take(3).map { sonrasi(it) }.any { k ->
+            k.count { it in RAKAM || it in ONLAR } >= 3 || k.any { it in SIFRE_SOZU }
+        }
+        if (!istendi) return null
         return metinler.map { rakamlar(sonrasi(it)) }.filter { it.isNotEmpty() }.distinct()
     }
 
@@ -195,7 +244,7 @@ object SesliKilit {
     private val TAMAM = setOf("enter", "tamam", "ok", "onayla", "onay", "gir", "giriş", "bitti", "kilidi aç", "devam", "done")
     private val TUS = Regex("^\\s*([0-9])(?![0-9])")
 
-    /** Şifreyi kilit ekranına girer. Ana iş parçacığında çağrılmamalı. */
+    /** Şifreyi (ya da deseni) kilit ekranına girer. Ana iş parçacığında çağrılmamalı. */
     fun gir(s: AccessibilityService, sifre: String): Sonuc {
         val km = s.getSystemService(KeyguardManager::class.java) ?: return Sonuc.EKRAN_YOK
         if (!km.isKeyguardLocked) return Sonuc.ACILDI
@@ -208,19 +257,73 @@ object SesliKilit {
             } catch (_: Exception) { }
             Thread.sleep(700)
         }
-        // Tuş takımı görünmüyorsa (saatli ilk ekran) yukarı kaydırıp şifre ekranını aç
-        var b: Bulunan? = null
+        return if (desen(s)) deseniCiz(s, km, sifre) else pinGir(s, km, sifre)
+    }
+
+    /** Şifre/desen ekranı görünmüyorsa (saatli ilk ekran) yukarı kaydırıp açar; bulunanı döndürür. */
+    private fun <T> bekleVeBul(s: AccessibilityService, bul: () -> T?): T? {
         for (deneme in 0..2) {
             val son = SystemClock.uptimeMillis() + if (deneme == 0) 600 else 1500
             while (SystemClock.uptimeMillis() < son) {
-                b = bul(s)
-                if (b != null) break
+                bul()?.let { return it }
                 Thread.sleep(150)
             }
-            if (b != null || deneme == 2) break
-            yukariKaydir(s)
+            if (deneme < 2) yukariKaydir(s)
         }
-        val bulunan = b ?: return Sonuc.EKRAN_YOK
+        return null
+    }
+
+    /** Deseni noktaların ortasından geçen tek bir parmak hareketiyle çizer. */
+    private fun deseniCiz(s: AccessibilityService, km: KeyguardManager, sira: String): Sonuc {
+        val r = bekleVeBul(s) { desenAlani(s) } ?: return Sonuc.EKRAN_YOK
+        // Android'in desen alanı 3x3 eşit kareye bölünür; noktalar karelerin ortasındadır
+        fun merkez(d: Int): Pair<Float, Float> {
+            val sat = (d - 1) / 3; val sut = (d - 1) % 3
+            return r.left + r.width() * (2 * sut + 1) / 6f to r.top + r.height() * (2 * sat + 1) / 6f
+        }
+        val yol = Path()
+        sira.forEachIndexed { i, ch ->
+            val (x, y) = merkez(ch - '0')
+            if (i == 0) yol.moveTo(x, y) else yol.lineTo(x, y)
+        }
+        val sure = 200L + 160L * (sira.length - 1)
+        if (!hareket(s, GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(yol, 0, sure)).build()))
+            return Sonuc.OLMADI
+        return if (acildiMi(km, 2500)) Sonuc.ACILDI else Sonuc.OLMADI
+    }
+
+    /**
+     * Kilit ekranındaki desen alanı. Android'de kimliği "lockPatternView", açıklaması "Desen alanı"dır. Yanlış bir
+     * yere çizilmesin diye yalnızca ekran genişliğinin en az %40'ı kadar ve kareye yakın olan kabul edilir.
+     */
+    private fun desenAlani(s: AccessibilityService): Rect? {
+        val en = s.resources.displayMetrics.widthPixels.coerceAtMost(s.resources.displayMetrics.heightPixels)
+        var enIyi: Rect? = null
+        for (kok in kokler(s)) {
+            val yigin = ArrayDeque<AccessibilityNodeInfo>()
+            yigin.addLast(kok)
+            var sayac = 0
+            while (yigin.isNotEmpty() && sayac++ < 2000) {
+                val n = yigin.removeLast()
+                if (!n.isVisibleToUser) continue
+                val id = n.viewIdResourceName?.lowercase(Locale.ROOT) ?: ""
+                val ac = n.contentDescription?.toString()?.lowercase(TR) ?: ""
+                if (id.contains("lockpattern") || id.contains("lock_pattern") || id.contains("patternview") ||
+                    ac.contains("desen") || ac.contains("pattern")) {
+                    val r = Rect()
+                    n.getBoundsInScreen(r)
+                    val oran = if (r.height() > 0) r.width().toFloat() / r.height() else 0f
+                    if (r.width() >= en * 0.4f && oran in 0.6f..1.6f &&
+                        (enIyi == null || r.width().toLong() * r.height() > enIyi.width().toLong() * enIyi.height())) enIyi = r
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { yigin.addLast(it) }
+            }
+        }
+        return enIyi
+    }
+
+    private fun pinGir(s: AccessibilityService, km: KeyguardManager, sifre: String): Sonuc {
+        val bulunan = bekleVeBul(s) { bul(s) } ?: return Sonuc.EKRAN_YOK
         val tuslar = bulunan.tuslar
         if (tuslar != null) {
             for (ch in sifre) {
