@@ -83,7 +83,11 @@ class Ajan(private val s: AsistanServisi) {
                 if (!s.iptal) { s.anlat("Bağlantı koptu"); s.ses.soyle("Bağlantı koptu, tekrar dene.") }
                 return false
             }
-            if (s.iptal) return false
+            if (s.iptal) {
+                // Durduruldu: cevapsız kalan (sesi de içinde olan) turu at, sonraki istekte kafa karıştırmasın.
+                hafiza.turlar.removeAt(hafiza.turlar.size - 1)
+                return false
+            }
             hafiza.turlar.add(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", cevap))))
             hafiza.sonKullanim = System.currentTimeMillis()
 
@@ -279,9 +283,12 @@ class Ajan(private val s: AsistanServisi) {
             for (i in bas until turlar.size) {
                 val t = turlar[i]
                 if (i == bas && t.optString("role") != "user") continue
+                // Cevapsız kalmış eski kullanıcı turu (arkasından yine kullanıcı turu geliyor): atla.
+                if (t.optString("role") == "user" && i + 1 < turlar.size && turlar[i + 1].optString("role") == "user") continue
                 if (t.optString("role") == "user" && i != sonKullanici) {
                     val metin = t.getJSONArray("parts").getJSONObject(0).optString("text")
-                    val kisa = metin.substringBefore(AYRAC).trim() + "\n(o anki ekran dökümü kısaltıldı)"
+                    // Eski turlarda ses kaydı gönderilmez; yer tutucu kalmışsa Gemini "ses yok" sanmasın.
+                    val kisa = metin.substringBefore(AYRAC).trim().replace(SES, "(sesli söz)") + "\n(o anki ekran dökümü kısaltıldı)"
                     out.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", kisa))))
                 } else out.put(t)
             }
@@ -312,7 +319,7 @@ class Ajan(private val s: AsistanServisi) {
                 .put("saniye", tip("NUMBER", "bekle ve zamanlayici için saniye"))
                 .put("etiket", tip("STRING", "alarm adı (isteğe bağlı)"))
                 .put("son", tip("BOOLEAN", "Bu eylem başarılı olunca istek tamamen bitmiş olacaksa true (ör. sadece 'YouTube'u aç', 'feneri aç'). Sonucu görmen gerekiyorsa false.")))
-            .put("required", JSONArray(listOf("dusunce", "eylem")))
+            .put("required", JSONArray(listOf("duyulan", "dusunce", "eylem")))
             .put("propertyOrdering", JSONArray(listOf("duyulan", "dusunce", "soyle", "eylem", "hedef", "metin", "yon", "x", "y", "x2", "y2", "saniye", "etiket", "son")))
 
         val SISTEM = """

@@ -224,7 +224,7 @@ Yeniden üretmek için: `npm i meshoptimizer` sonra `node organlar/tools/bake-fe
 - **Yıkım Ustası 1.3:** çim, şantiye toprağı ve beton tabla gerçek zemin fotoğrafları oldu (`yikimustasi/src/main/assets/dokular.js`). Kaynak: ambientCG Ground037, Ground054, Concrete034 (CC0).
 - Fotoğraf dosyası yüklenemezse iki uygulama da eski üretilmiş dokulara döner.
 
-## Sesli Asistan (asistan, v1.2)
+## Sesli Asistan (asistan, v1.3)
 Gemini ile çalışan sesli asistan. "Asistan" dersin (ya da ekranın kenarındaki mikrofon balonuna dokunursun) ve ne istediğini
 söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygulama açar ve sesli cevap verir.
 - **Kurulum:** uygulamayı aç, (1) Google AI Studio'dan aldığın Gemini anahtarını yapıştır, (2) mikrofon izni ver,
@@ -244,6 +244,10 @@ söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygul
   gönderilmez (gerekirse Gemini `ekrana_bak` ister), tek adımlık işler tek cevapla biter (`son`), bağlantı kullanıcı
   konuşurken hazırlanır ve sonraki isteklerde yeniden kullanılır, konuşmanın bittiği 0,7-0,8 saniyelik sessizlikten anlaşılır.
   "Asistan" daha cümle bitmeden duyulunca balon hemen kırmızı olur.
+- **Model (v1.3):** varsayılan `gemini-flash-lite-latest` ("low" düşünme); ses + ekran listesiyle bir adım ~1,3 sn.
+  Aralık 2026 ölçümünde `gemini-flash-latest` aynı adımı 20-55 sn'de bitiriyor ya da yoğunluk/kota hatası veriyordu,
+  `gemini-2.5-flash` yeni hesaplara kapanmıştı. Kota, yoğunluk, geç cevap ya da "yok" hatası veren model beklemeden
+  atlanır ve bir süre denenmez; sıradakiler `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3-flash-preview`.
 - **Kullanım:** balona dokun ve konuş; çalışırken dokunursan durur. Sürükleyerek taşınır, uzun basınca ayarlar açılır.
   Gezinme çubuğundaki erişilebilirlik düğmesi de asistanı başlatır. Gürültüde "Klavye" ile yazarak da söylenebilir.
 - **Neler yapar:** uygulama açma, dokunma/yazma/kaydırma, ekrandakini okuma, alarm ve zamanlayıcı, fener, ses düzeyi,

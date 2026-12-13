@@ -80,29 +80,36 @@ class Gemini(private val ayar: Ayarlar) {
                 if (kesildi) throw IOException("kesildi")
                 try {
                     val govde = govde(sistem, icerik, sema, araclar, secenek[s])
-                    val cevap = istek(m, govde)
+                    val cevap = istek(m, govde, if (araclar != null) 30_000 else 20_000)
                     kabulEdilen[anahtar] = s
+                    dinlenen.remove(m)
                     sonModel = m
                     sonIstek = SystemClock.elapsedRealtime()
                     if (ayar.model.isEmpty()) ayar.calisanModel = m
                     return cevap
                 } catch (e: GeminiHata) {
                     sonHata = e
+                    // Anahtar, internet ya da içerik sorunu: başka model denemek işe yaramaz.
+                    if (e.anahtarHatasi || e.kod == GeminiHata.KOD_INTERNET || e.kod == GeminiHata.KOD_ENGEL) throw e
                     // Bu model bu düşünme ayarını tanımıyor: sıradaki ayarı dene (sonuncusu ayarsız).
-                    if (e.kod == 400 && s < secenek.size - 1 && !e.anahtarHatasi) { s++; continue }
-                    // Kısa süreli yoğunluk: biraz bekleyip yeniden dene.
-                    if ((e.kod == 429 || e.kod >= 500 || e.kod == GeminiHata.KOD_BOS) && deneme < 2) {
+                    if (e.kod == 400 && s < secenek.size - 1 && dusunmeHatasi(e)) { s++; continue }
+                    // Bu isteği (ör. arama aracını) bu model kabul etmiyor: atlamadan sıradaki modele geç.
+                    if (e.kod == 400) break
+                    // Boş cevap: aynı modelle bir kez daha.
+                    if (e.kod == GeminiHata.KOD_BOS && deneme < 1) { deneme++; continue }
+                    // Yoğunluk / geç cevap: başka model varsa hiç beklemeden ona geç; yoksa kısa bekleyip bir kez daha dene.
+                    if ((e.kod >= 500 || e.kod == GeminiHata.KOD_ZAMAN) && i >= adaylar.size && deneme < 1) {
                         deneme++
-                        Thread.sleep(2000L * deneme)
+                        Thread.sleep(1500)
                         continue
                     }
-                    // Model yok / bu modelle olmadı: sıradakine geç. Diğer hatalarda dur.
-                    if (e.kod == 404 || (e.kod == 400 && !e.anahtarHatasi)) break
-                    throw e
+                    // Kota doldu, model yok, yoğun ya da çok yavaş: bir süre bu modeli atla, sıradakine geç.
+                    dinlendir(m, e.kod)
+                    break
                 }
             }
             // Bilinen adların hiçbiri çalışmadıysa hesabın gerçekten kullanabildiği modelleri bul.
-            if (i >= adaylar.size && !listelendi && ayar.model.isEmpty()) {
+            if (i >= adaylar.size && !listelendi) {
                 listelendi = true
                 try {
                     adaylar.addAll(modelleriListele(sadeceFlash = true).filter { it !in adaylar }.take(4))
@@ -110,6 +117,21 @@ class Gemini(private val ayar: Ayarlar) {
             }
         }
         throw sonHata ?: GeminiHata(404, "Kullanılabilir model bulunamadı")
+    }
+
+    private fun dusunmeHatasi(e: GeminiHata): Boolean {
+        val m = e.message ?: ""
+        return m.contains("think", ignoreCase = true) || m.contains("budget", ignoreCase = true)
+    }
+
+    /** Hata veren modeli bir süre denemeyelim (her istekte aynı hatayı beklemek yavaşlatır). */
+    private fun dinlendir(m: String, kod: Int) {
+        val sure = when (kod) {
+            404 -> 60 * 60_000L        // bu hesapta yok
+            429 -> 60_000L             // dakikalık kota doldu
+            else -> 2 * 60_000L        // yoğun ya da çok yavaş
+        }
+        dinlenen[m] = SystemClock.elapsedRealtime() + sure
     }
 
     /**
@@ -157,16 +179,26 @@ class Gemini(private val ayar: Ayarlar) {
                 if (sadeceFlash && (!ad.contains("flash") || ad.contains("exp") || ad.contains("thinking"))) continue
                 bulunan.add(ad)
             }
-            bulunan.sortWith(compareBy<String>({ it.contains("preview") || it.contains("exp") }, { it.contains("lite") }).thenByDescending { it })
+            // Kararlı ve hızlı (lite) modeller önce
+            bulunan.sortWith(compareBy<String>({ it.contains("preview") || it.contains("exp") }, { !it.contains("lite") }).thenByDescending { it })
             return bulunan
         } finally {
             c.disconnect()
         }
     }
 
+    /**
+     * Denenecek modeller: kullanıcının seçtiği (varsa), son çalışan hızlı model, sonra hızlı modeller.
+     * Seçilen model hata verirse de hızlı modellere düşülür; kullanıcı bir şey söyleyip cevapsız kalmasın.
+     */
     private fun modelAdaylari(): List<String> {
-        if (ayar.model.isNotEmpty()) return listOf(ayar.model)
-        return (listOf(ayar.calisanModel) + VARSAYILAN).filter { it.isNotEmpty() }.distinct()
+        val l = ArrayList<String>()
+        if (ayar.model.isNotEmpty()) l.add(ayar.model)
+        if (ayar.calisanModel in VARSAYILAN) l.add(ayar.calisanModel)
+        l.addAll(VARSAYILAN)
+        val simdi = SystemClock.elapsedRealtime()
+        val hepsi = l.distinct()
+        return hepsi.filter { (dinlenen[it] ?: 0L) < simdi }.ifEmpty { hepsi }
     }
 
     /**
@@ -177,6 +209,8 @@ class Gemini(private val ayar: Ayarlar) {
         fun butce(b: Int) = JSONObject().put("thinkingBudget", b)
         fun seviye(s: String) = JSONObject().put("thinkingLevel", s)
         return when {
+            // Lite modellerde "low" da 1-1,5 sn sürüyor; "minimal" hızlandırmıyor ama yanlış karar verdiriyor.
+            m.contains("lite") && (m.startsWith("gemini-3") || m.contains("latest")) -> listOf(seviye("low"), butce(512), null)
             m.startsWith("gemini-2.5") -> if (hizli) listOf(butce(0), butce(128), null) else listOf(butce(512), null)
             m.startsWith("gemini-3") || m.contains("latest") ->
                 if (hizli) listOf(seviye("minimal"), seviye("low"), butce(0), null) else listOf(seviye("low"), butce(512), null)
@@ -197,7 +231,7 @@ class Gemini(private val ayar: Ayarlar) {
         return g
     }
 
-    private fun istek(model: String, govde: JSONObject): String {
+    private fun istek(model: String, govde: JSONObject, okumaSuresi: Int): String {
         val c: HttpURLConnection
         val txt: String
         val kod: Int
@@ -205,8 +239,8 @@ class Gemini(private val ayar: Ayarlar) {
             c = URL("$ADRES/$model:generateContent").openConnection() as HttpURLConnection
             baglanti = c
             c.requestMethod = "POST"
-            c.connectTimeout = 15000
-            c.readTimeout = 60000
+            c.connectTimeout = 10000
+            c.readTimeout = okumaSuresi
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             c.setRequestProperty("x-goog-api-key", ayar.anahtar)
@@ -255,6 +289,13 @@ class Gemini(private val ayar: Ayarlar) {
 
     companion object {
         private const val ADRES = "https://generativelanguage.googleapis.com/v1beta/models"
-        private val VARSAYILAN = listOf("gemini-flash-latest", "gemini-2.5-flash")
+        /**
+         * Hızlı modeller (Aralık 2026 ölçümü, ses + ekran listesiyle tek adım): flash-lite-latest ~1,3 sn,
+         * 3.5-flash-lite ~1,2 sn, 3.1-flash-lite ~2 sn, 3-flash-preview ~2 sn. "gemini-flash-latest" aynı isteği
+         * 20-55 sn'de bitiriyor ya da yoğunluk hatası veriyordu; gemini-2.5-flash yeni hesaplara kapandı.
+         */
+        private val VARSAYILAN = listOf("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview")
+        /** Model adı -> bu zamana kadar denenmesin (kota, yoğunluk, yok). */
+        private val dinlenen = ConcurrentHashMap<String, Long>()
     }
 }
