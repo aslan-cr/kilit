@@ -34,12 +34,14 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
     private val biriken = StringBuilder()
     /** "YouTube'u aç" gibi kısa komutları anlayan ikinci tanıyıcı (ayrı iş parçacığında çalışır). */
     private val komut: KomutTanici?
+    private val sozlukKume: Set<String>?
 
     init {
         LibVosk.setLogLevel(LogLevel.WARNINGS)
         val klasor = modeliHazirla(c) ?: throw IOException("ses modeli açılamadı")
         model = Model(klasor.path)
         val sozluk = sozluk(klasor)
+        sozlukKume = sozluk
         dilbilgisi = sozluk != null && hedef.all { it in sozluk }
         tanima = if (dilbilgisi) Recognizer(model, Mikrofon.HIZ.toFloat(), JSONArray(listOf(hedef.joinToString(" "), "[unk]")).toString())
         else Recognizer(model, Mikrofon.HIZ.toFloat())
@@ -159,6 +161,15 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
         if (kelimeler.isNullOrEmpty()) return null
         val uzun = eslesir(hedef, false, kelimeler.map { it.first }, 0)
         return if (uzun > 0) kelimeler.drop(uzun) else kelimeler
+    }
+
+    /**
+     * Kilit ekranındayken: kayıtta şifre söylendiyse aday şifreler (en olasıdan başlayarak), söylenmediyse null.
+     * Tanıma telefonun içinde, yalnızca sayılardan oluşan dar listeyle yapılır.
+     */
+    fun sifreAdaylari(pcm: ShortArray): List<String>? {
+        val s = sozlukKume ?: return null
+        return try { SesliKilit.adaylar(SesliKilit.metinler(model, s, hedef, pcm), hedef) } catch (_: Throwable) { null }
     }
 
     override fun close() {

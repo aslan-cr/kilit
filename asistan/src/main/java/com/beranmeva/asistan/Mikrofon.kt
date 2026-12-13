@@ -18,6 +18,11 @@ class Soz(
     val wav: ByteArray? = null,
     val takip: Boolean = false,
     val kelimeler: List<Pair<String, Double>>? = null,
+    /**
+     * Telefon kilitliyken kilidi sesle açmak için şifre söylendiyse aday şifreler (telefonun içinde tanındı).
+     * Böyle bir sözde ses kaydı taşınmaz ve hiçbir şey Gemini'ye gitmez.
+     */
+    val sifreAdaylari: List<String>? = null,
 ) {
     val bos: Boolean get() = metin.isNullOrBlank() && wav == null
 }

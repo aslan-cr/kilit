@@ -193,7 +193,9 @@ class KulakServisi : Service() {
                     val pcm = Cumle.yakala({ okuVeTani(mik, uy, it) }, vad, i.baslamaBekle, { !calis || istek !== i })
                     val d = uy?.bitir()
                     val kel = if (pcm == null) { uy?.komutIptal(); null } else uy?.komutSozu(uy.komutKelimeleri(d, true, emptyList()))
-                    i.sonuc = pcm?.let { Soz(wav = Wav.yap(it), takip = i.takip, kelimeler = kel) }
+                    val sifre = if (pcm != null && uy != null && kilitAcilabilir()) uy.sifreAdaylari(pcm) else null
+                    i.sonuc = if (sifre != null) Soz(takip = i.takip, sifreAdaylari = sifre)
+                    else pcm?.let { Soz(wav = Wav.yap(it), takip = i.takip, kelimeler = kel) }
                     i.bitti.countDown()
                     if (istek === i) istek = null
                     konusmada = false; erkenUyandi = false; onceki.clear(); uy?.sifirla()
@@ -276,6 +278,9 @@ class KulakServisi : Service() {
         return sesli >= KOMUT_KARE
     }
 
+    /** Kilidi sesle açma ayarlıysa ve telefon şifreyle kilitliyse. */
+    private fun kilitAcilabilir(): Boolean = try { SesliKilit.kayitli(this) && SesliKilit.kilitli(this) } catch (_: Exception) { false }
+
     /** Mikrofondan bir kare okur ve telefonun yazıya dökmesi için tanıyıcıya da verir. */
     private fun okuVeTani(mik: Mikrofon, uy: Uyandirici?, k: ShortArray): Boolean {
         val ok = mik.oku(k)
@@ -312,7 +317,10 @@ class KulakServisi : Service() {
     ) {
         val a = AsistanServisi.ornek ?: return
         if (a.calisiyorMu) { a.durdur(); return } // çalışırken "Asistan" = dur
+        val kilit = kilitAcilabilir()
         if (sonrasindaKelime >= 1 && Wav.saniye(cumle) > 1.2) {
+            // Kilit ekranında "Asistan, şifre bir iki üç dört": şifre telefonda anlaşılır, dışarı gitmez
+            if (kilit) uy.sifreAdaylari(cumle)?.let { a.sesliKomut(Soz(sifreAdaylari = it)); return }
             // "Asistan, YouTube'u aç" gibi tek nefeste söylendi: hepsi gider
             // (telefon anladıysa Gemini'ye hiç gitmeden yapılır)
             a.sesliKomut(Soz(wav = Wav.yap(cumle), kelimeler = sonrasi()))
@@ -327,6 +335,7 @@ class KulakServisi : Service() {
         val komut = Cumle.yakala({ okuVeTani(mik, uy, it) }, vad, 6000, { !calis })
         val d = uy.bitir()
         if (komut == null) { uy.komutIptal(); a.durum(Durum.BOSTA); a.anlat("Bir şey duyamadım"); return }
+        if (kilit) uy.sifreAdaylari(komut)?.let { uy.komutIptal(); a.sesliKomut(Soz(sifreAdaylari = it)); return }
         a.sesliKomut(Soz(wav = Wav.yap(komut), kelimeler = uy.komutSozu(uy.komutKelimeleri(d, true, emptyList()))))
     }
 }

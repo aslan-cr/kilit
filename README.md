@@ -257,6 +257,14 @@ söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygul
   (`KomutTanici.kt`, ayrı iş parçacığı) yalnızca telefondaki uygulama adları ve komut sözlerinden oluşan dar listeyle
   çözülür. Dar liste dışındaki sözler sonuçtan sessizce düştüğü için ("YouTube'da kedi videosu aç" → "youtube") tanınan
   sözlerin konuşmanın tamamını kapsadığına bakılır; tanınmayan konuşma kalırsa istek Gemini'ye gider.
+- **Kilidi sesle aç (v1.4, isteğe bağlı):** telefon şifreyle kilitliyken "Asistan, şifre bir iki üç dört" (ya da "Asistan,
+  kilidi aç" → "Şifreni söyle") denince şifre kilit ekranına girilir (`SesliKilit.kt`). Ayarlarda şifre bir kez girilir ama
+  saklanmaz: Android anahtar deposundaki dışarı çıkarılamayan bir anahtarla alınmış HMAC izi saklanır, uygulama şifreyi
+  bilmez. Söylenen sayılar telefonun içinde, yalnızca sayı sözlerinden oluşan dar listeyle tanınır (rakam rakam ya da
+  "on iki otuz dört"); bu kayıt Gemini'ye gitmez. Tanıyıcının en olası 30 tahmininden izle tutan girilir, tutmayan hiç
+  denenmez (espeak denemesinde "dokuz" yüksek güvenle "dört" duyulmuştu; yanlış deneme telefonu kilitler). Tuş takımı
+  erişilebilirlik ile bulunur (gerekirse ekran uyandırılır ve yukarı kaydırılır), Aile Kilidi'ne ve arama ekranlarına
+  dokunulmaz. Yalnızca PIN; desen desteklenmez.
 - **Kullanım:** balona dokun ve konuş; çalışırken dokunursan durur. Sürükleyerek taşınır, uzun basınca ayarlar açılır.
   Gezinme çubuğundaki erişilebilirlik düğmesi de asistanı başlatır. Gürültüde "Klavye" ile yazarak da söylenebilir.
 - **Neler yapar:** uygulama açma, dokunma/yazma/kaydırma, ekrandakini okuma, alarm ve zamanlayıcı, fener, ses düzeyi,

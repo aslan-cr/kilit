@@ -151,7 +151,7 @@ class AsistanServisi : AccessibilityService() {
 
     private fun baslat(hazir: Soz?) {
         if (calisiyor) return
-        if (ayar.anahtar.isEmpty()) {
+        if (ayar.anahtar.isEmpty() && hazir?.sifreAdaylari == null) {
             ses.soyle("Önce Sesli Asistan uygulamasını açıp Gemini anahtarını gir.")
             ayarlariAc()
             return
@@ -163,12 +163,15 @@ class AsistanServisi : AccessibilityService() {
         Thread {
             try {
                 var soz: Soz? = hazir ?: dinle(null)
-                if (soz == null || soz.bos) {
+                if (soz == null || (soz.bos && soz.sifreAdaylari == null)) {
                     if (!iptal) anlat("Bir şey duyamadım")
                     soz = null
                 }
                 var devam = 0
                 while (soz != null && !iptal) {
+                    // Kilit ekranında söylenen şifre: telefonda doğrulanıp girilir, Gemini'ye hiç gitmez
+                    val sifre = soz.sifreAdaylari
+                    if (sifre != null) { kilidiAc(sifre); break }
                     val simdi = System.currentTimeMillis()
                     if (simdi - hafiza.sonKullanim > DEVAM_SURESI || hafiza.turlar.size > 60) hafiza = Ajan.Hafiza()
                     // "YouTube'u aç" gibi kısa bir komutu telefon kendisi anladıysa Gemini'yi beklemeden yap.
@@ -279,6 +282,40 @@ class AsistanServisi : AccessibilityService() {
         hafiza.not = "(Önceki isteği telefon kendisi yaptı: “$duyulan” → $sonuc)"
         hafiza.sonKullanim = System.currentTimeMillis()
         return true
+    }
+
+    /**
+     * Kilit ekranına söylenen şifreyi girer. Yalnızca kayıtlı izle tutan aday girilir; tutmazsa hiç denenmez
+     * (yanlış denemeler telefonu kilitler). Şifre söylenmeden "kilidi aç" dendiyse bir kez sorar.
+     */
+    private fun kilidiAc(ilk: List<String>) {
+        durum(Durum.YAPIYOR)
+        var pin = SesliKilit.dogrula(this, ilk)
+        // "Kilidi aç" gibi şifresiz söz (en olası tahminde 3'ten az rakam): şifreyi sor
+        if (pin == null && (ilk.firstOrNull()?.length ?: 0) < 3 && KulakServisi.ornek != null && !iptal) {
+            ses.soyle("Şifreni söyle", bekle = true)
+            if (iptal) return
+            pin = dinle("Şifreni söyle")?.sifreAdaylari?.let { SesliKilit.dogrula(this, it) }
+        }
+        if (iptal) return
+        if (pin == null) {
+            anlat("Şifreyi anlayamadım")
+            ses.soyle("Şifreyi anlayamadım. Telefon kilitlenmesin diye denemedim, tekrar söyler misin?")
+            return
+        }
+        anlat("Kilit açılıyor…")
+        durum(Durum.YAPIYOR)
+        when (try { SesliKilit.gir(this, pin) } catch (_: Exception) { SesliKilit.Sonuc.OLMADI }) {
+            SesliKilit.Sonuc.ACILDI -> anlat("Kilit açıldı")
+            SesliKilit.Sonuc.EKRAN_YOK -> {
+                anlat("Şifre ekranını bulamadım")
+                ses.soyle("Şifre ekranını bulamadım. Ekranı yukarı kaydırıp tekrar söyler misin?")
+            }
+            SesliKilit.Sonuc.OLMADI -> {
+                anlat("Kilit açılmadı")
+                ses.soyle("Şifreyi girdim ama kilit açılmadı.")
+            }
+        }
     }
 
     /** DinleActivity sonucu bildirir. */

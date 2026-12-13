@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var konusDugme: TextView
     private lateinit var surekliAnahtar: Switch
     private lateinit var kulakDurum: TextView
+    private lateinit var kilitDurum: TextView
     private val kulakYenile = object : Runnable {
         override fun run() { kulakDurumunuYaz(); ui.postDelayed(this, 1500) }
     }
@@ -246,6 +247,42 @@ class MainActivity : Activity() {
         kS.addView(kulakDurum)
         icerik.addView(kS)
 
+        // Kilidi sesle açma
+        val kK = kart("Kilidi sesle aç")
+        kK.addView(yazi("Telefon kilitliyken “Asistan, şifre bir iki üç dört” de; asistan şifreni kilit ekranına girer. " +
+            "“Asistan, kilidi aç” dersen şifreni sorar. Rakamları tek tek ya da ikişer (“on iki otuz dört”) söyleyebilirsin. " +
+            "Sürekli dinleme açık olmalı; ekran kapalıyken açmak için “Ekran kapalıyken de dinle” de açık olmalı. " +
+            "Yalnızca rakamlı şifrede (PIN) çalışır, desende çalışmaz."))
+        kK.addView(yazi("Şifren telefona açık hâlde kaydedilmez: Android'in güvenli anahtar deposundaki bir anahtarla " +
+            "alınmış izi saklanır, uygulama şifreni bilmez; girebilmesi için senin söylemen gerekir. Söylediğin sayılar " +
+            "telefonun içinde tanınır, Gemini'ye ya da internete gitmez. Yanlış duyarsa hiç denemez (yanlış denemeler " +
+            "telefonu kilitler). Dikkat: şifreni yüksek sesle söylersen yanındakiler duyabilir.", 13f, GRI))
+        val kilitGiris = EditText(this)
+        kilitGiris.hint = "Ekran şifren (PIN)"
+        kilitGiris.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        kilitGiris.setSingleLine()
+        kilitGiris.layoutParams = lp(8)
+        kK.addView(kilitGiris)
+        kK.addView(dugme("Şifreyi kaydet ve aç", MOR) {
+            val pin = kilitGiris.text.toString().trim()
+            kilitGiris.setText("")
+            if (pin.length !in 4..16 || !pin.all { it in '0'..'9' }) toast("Şifre 4-16 rakam olmalı")
+            else {
+                val ok = try { SesliKilit.kaydet(this, pin) } catch (_: Exception) { false }
+                toast(if (ok) "Kilidi sesle açma açıldı" else "Kaydedilemedi (telefonun güvenli anahtar deposu açılamadı)")
+            }
+            kilitDurumunuYaz()
+        })
+        kK.addView(dugme("Kapat (kaydı sil)", MOR, dolu = false) {
+            try { SesliKilit.sil(this) } catch (_: Exception) { }
+            toast("Kilidi sesle açma kapandı")
+            kilitDurumunuYaz()
+        })
+        kilitDurum = yazi("", 14f, GRI)
+        kK.addView(kilitDurum)
+        kilitDurumunuYaz()
+        icerik.addView(kK)
+
         // Örnekler
         val k5 = kart("Neler söyleyebilirsin?")
         k5.addView(yazi(listOf(
@@ -269,7 +306,8 @@ class MainActivity : Activity() {
                 "• Çalışırken söylediğin cümlenin ses kaydı, ekrandaki yazılar ve (açıksa) ekran görüntüsü Google Gemini'ye gönderilir. Şifre alanlarının içeriği gönderilmez.\n" +
                 "• Ücretsiz Gemini anahtarında Google gönderilenleri ürünlerini geliştirmek için kullanabilir. Banka, özel mesaj gibi ekranlarda asistanı kullanmaman daha iyi.\n" +
                 "• Mesaj göndermek, aramak, satın almak, silmek gibi işlerden önce sana sorar.\n" +
-                "• Aile Kilidi'ne dokunmaz; kilit ekranı açıkken çalışmaz."))
+                "• Aile Kilidi'ne dokunmaz; Aile Kilidi'nin kilit ekranı açıkken çalışmaz.\n" +
+                "• Kilidi sesle açma açıksa, telefonun kilit ekranına yalnızca senin söylediğin ve kayıtlı izle tutan şifreyi girer; bu şifre Gemini'ye gitmez."))
         icerik.addView(k6)
 
         setContentView(kok)
@@ -306,6 +344,12 @@ class MainActivity : Activity() {
         else KulakServisi.baslat(this)
         if (!servisAcik()) toast("Ekran kontrolünü de aç (3. adım); asistan onunla çalışır.")
         kulakDurumunuYaz()
+    }
+
+    private fun kilitDurumunuYaz() {
+        val n = try { if (SesliKilit.kayitli(this)) SesliKilit.uzunluk(this) else 0 } catch (_: Exception) { 0 }
+        if (n > 0) { kilitDurum.text = "✓ Açık ($n haneli şifre kayıtlı)"; kilitDurum.setTextColor(YESIL) }
+        else { kilitDurum.text = "Kapalı"; kilitDurum.setTextColor(GRI) }
     }
 
     private fun kulakDurumunuYaz() {
