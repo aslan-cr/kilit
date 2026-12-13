@@ -11,9 +11,14 @@ test -s "$TMP"
 if command -v unzip >/dev/null 2>&1; then unzip -tq "$TMP"; fi
 mv "$TMP" "$OUT/vosk-tr.zip"
 ls -l "$OUT/vosk-tr.zip"
-# Bilgi: uyandırma sözü modelin sözlüğünde var mı (yoksa uygulama benzer sözcük aramasıyla çalışır)
-if command -v unzip >/dev/null 2>&1 && unzip -p "$OUT/vosk-tr.zip" '*/graph/words.txt' 2>/dev/null | cut -d' ' -f1 | grep -qx "asistan"; then
-  echo "asistan sozlukte var"
-else
-  echo "asistan sozlukte yok ya da sozluk dosyasi yok"
+if command -v unzip >/dev/null 2>&1; then
+  # Model dosyası (yeni düzende am/final.mdl, bu modelin eski düzeninde kökte final.mdl) yoksa uygulama dinleyemez
+  unzip -l "$OUT/vosk-tr.zip" | grep -q 'final\.mdl$' || { echo "HATA: modelde final.mdl yok"; exit 1; }
+  # Bilgi: uyandırma sözü sözlükte var mı (sözlük graph/words.txt ya da Gr.fst içindeki sembol tablosunda)
+  if unzip -p "$OUT/vosk-tr.zip" '*/graph/words.txt' 2>/dev/null | cut -d' ' -f1 | grep -qx "asistan" ||
+     unzip -p "$OUT/vosk-tr.zip" '*Gr.fst' 2>/dev/null | grep -aq "asistan"; then
+    echo "asistan sozlukte var"
+  else
+    echo "asistan sozlukte yok (uygulama benzer sozcuk aramasiyla calisir)"
+  fi
 fi

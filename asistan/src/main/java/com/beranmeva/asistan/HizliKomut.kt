@@ -62,6 +62,9 @@ object HizliKomut {
 
     @Volatile private var liste: List<Uygulama> = emptyList()
     @Volatile private var zaman = 0L
+    /** Uygulama listesi her değiştiğinde artar (komut tanıyıcı kelime listesini yenilesin). */
+    @Volatile var surum = 0
+        private set
 
     /** Ana ekrandaki uygulamalar (2 dakika saklanır; Aile Kilidi ve asistanın kendisi hariç). */
     fun uygulamalar(c: Context): List<Uygulama> {
@@ -78,9 +81,54 @@ object HizliKomut {
                         ad.split(Regex("[\\s\\-_.:]+")).map { k -> Uyandirici.sade(k) }.filter { k -> k.length >= 4 })
                 }
         } catch (_: Exception) { emptyList() }
+        if (l.map { it.paket + "|" + it.ad }.toSet() != liste.map { it.paket + "|" + it.ad }.toSet()) surum++
         liste = l
         zaman = simdi
         return l
+    }
+
+    private val TR = java.util.Locale("tr", "TR")
+
+    /** Komut tanıyıcıya verilen sözler (modelin bilmediği sözler atılır). */
+    private val KOMUT_SOZLERI = listOf(
+        "aç", "açar", "açarmısın", "mısın", "misin", "açabilir", "açsana", "açın", "açıver", "başlat", "çalıştır",
+        "kapat", "kapatır", "kapatsana", "kapa", "söndür", "kıs", "kısar", "azalt", "düşür", "artır", "yükselt",
+        "lütfen", "hemen", "şimdi", "bana", "bir", "şunu", "hadi", "sesi", "ses", "sesini", "feneri", "fener", "fenerini",
+        "el", "ışığı", "ışık", "flaş", "flaşı", "uygulamasını", "uygulaması", "uygulamayı", "uygulama",
+        // İki anlamlı istekler de tanınsın ki başka bir uygulama adına benzetilmesin (sonra Gemini'ye gider)
+        "internet", "interneti", "wifi", "vayfay", "kablosuz", "bluetooth", "konum", "konumu", "veri", "mobil", "uçak",
+        "modu", "modunu", "ekran", "ekranı", "parlaklık", "parlaklığı", "kilit", "kilidi", "şifre", "şifreyi", "aile",
+        "ve", "ile", "da", "de", "ara", "yaz", "gönder", "oku", "kaç", "ne", "nasıl", "nerede",
+    )
+
+    /** Türkçe belirtme eki ve iyelik halleri: kamera -> kamerayı, saat -> saati, müzik -> müziği. */
+    fun haller(w: String): Set<String> {
+        val out = linkedSetOf(w)
+        val sesli = w.lastOrNull { it in "aeıioöuü" } ?: return out
+        val e = when (sesli) { 'a', 'ı' -> 'ı'; 'o', 'u' -> 'u'; 'e', 'i' -> 'i'; else -> 'ü' }
+        val son = w.last()
+        if (son in "aeıioöuü") { out.add(w + "y" + e); out.add(w + "n" + e); out.add(w + "s" + e + "n" + e) }
+        else {
+            out.add(w + e)
+            val yumusak = when (son) { 'k' -> 'ğ'; 'p' -> 'b'; 't' -> 'd'; 'ç' -> 'c'; else -> null }
+            if (yumusak != null) out.add(w.dropLast(1) + yumusak + e)
+        }
+        return out
+    }
+
+    /** Komut tanıyıcının kelime listesi: uyandırma sözü, uygulama adları (ekleriyle), komut sözleri, [unk]. */
+    fun dilbilgisiKelimeleri(uygulamalar: List<Uygulama>, sozluk: Set<String>, uyandirma: List<String>): List<String> {
+        val k = LinkedHashSet<String>()
+        k.addAll(uyandirma.filter { it in sozluk })
+        for (u in uygulamalar) {
+            val kelime = u.ad.lowercase(TR).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
+            for (w in kelime) k.addAll(haller(w).filter { it in sozluk })
+            val bitisik = kelime.joinToString("")
+            if (kelime.size > 1 && bitisik in sozluk) k.add(bitisik)
+        }
+        k.addAll(KOMUT_SOZLERI.filter { it in sozluk })
+        k.add("[unk]")
+        return k.toList()
     }
 
     /**
@@ -89,7 +137,8 @@ object HizliKomut {
      */
     fun coz(kelimeler: List<Pair<String, Double>>, uygulamalar: List<Uygulama>): Komut? {
         if (kelimeler.isEmpty() || kelimeler.size > 7) return null
-        if (kelimeler.any { it.second < EN_AZ_GUVEN }) return null
+        // Anlaşılmayan bir söz ("[unk]") ya da emin olunmayan bir kelime varsa Gemini'ye bırak
+        if (kelimeler.any { it.first == "[unk]" || it.second < EN_AZ_GUVEN }) return null
         val k = kelimeler.map { Uyandirici.sade(it.first) }.filter { it.isNotEmpty() }
             .dropWhile { it in ONCE }.dropLastWhile { it in SONRA }
         if (k.size < 2) return null

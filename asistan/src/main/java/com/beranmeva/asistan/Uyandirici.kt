@@ -7,7 +7,10 @@ import org.vosk.LibVosk
 import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
+import java.io.BufferedInputStream
+import java.io.DataInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.text.Normalizer
@@ -23,22 +26,32 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
     private val model: Model
     private val tanima: Recognizer
     private val hedef: List<String> = soz.lowercase(TR).split(Regex("\\s+")).filter { it.isNotBlank() }.ifEmpty { listOf("asistan") }
-    /** Model sözlüğünde varsa sadece o sözü arayan (çok daha isabetli) dar dilbilgisi kullanılır. */
+    /**
+     * Söz model sözlüğündeyse sadece o sözü arayan dar dilbilgisi kullanılır: test kayıtlarında "asistan"ı
+     * her seferinde tam güvenle buldu (geniş tanıma aynı kayıtlarda "asıl" duyuyordu).
+     */
     val dilbilgisi: Boolean
     private val biriken = StringBuilder()
+    /** "YouTube'u aç" gibi kısa komutları anlayan ikinci tanıyıcı (ayrı iş parçacığında çalışır). */
+    private val komut: KomutTanici?
 
     init {
         LibVosk.setLogLevel(LogLevel.WARNINGS)
-        val klasor = modeliHazirla(c) ?: throw IOException("ses modeli yok")
+        val klasor = modeliHazirla(c) ?: throw IOException("ses modeli açılamadı")
         model = Model(klasor.path)
         val sozluk = sozluk(klasor)
         dilbilgisi = sozluk != null && hedef.all { it in sozluk }
         tanima = if (dilbilgisi) Recognizer(model, Mikrofon.HIZ.toFloat(), JSONArray(listOf(hedef.joinToString(" "), "[unk]")).toString())
         else Recognizer(model, Mikrofon.HIZ.toFloat())
         tanima.setWords(true)
+        komut = if (sozluk == null) null else try { KomutTanici(c, model, sozluk, hedef) } catch (_: Throwable) { null }
     }
 
+    /** Tanıyıcıya verilen toplam örnek (Vosk sözcük zamanlarını tanıyıcı açıldığından beri bununla sayar). */
+    private var beslenen = 0L
+
     fun besle(k: ShortArray) {
+        beslenen += k.size
         // Tanıyıcı kendi içinde cümleyi bitirdiyse o parçayı kaybetmeyelim.
         if (tanima.acceptWaveForm(k, k.size)) ekle(tanima.result)
     }
@@ -46,9 +59,11 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
     /** Cümlenin sonu: duyulanları döndürür ve tanıyıcıyı sıfırlar. */
     fun bitir(): Duyulan {
         ekle(tanima.finalResult)
-        val d = Duyulan(biriken.toString().trim(), sonGuven.toList())
+        val toplam = beslenen.toDouble() / Mikrofon.HIZ
+        val d = Duyulan(biriken.toString().trim(), sonGuven.toList(), sonBitis.map { if (it < 0) -1.0 else (toplam - it).coerceAtLeast(0.0) })
         biriken.setLength(0)
         sonGuven.clear()
+        sonBitis.clear()
         return d
     }
 
@@ -56,9 +71,12 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
         tanima.reset()
         biriken.setLength(0)
         sonGuven.clear()
+        sonBitis.clear()
     }
 
     private val sonGuven = ArrayList<Pair<String, Double>>()
+    /** Her sözcüğün bitiş zamanı (tanıyıcının saatine göre, saniye). */
+    private val sonBitis = ArrayList<Double>()
 
     private fun ekle(json: String) {
         try {
@@ -69,11 +87,27 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
             if (r != null) for (i in 0 until r.length()) {
                 val w = r.getJSONObject(i)
                 sonGuven.add(w.optString("word") to w.optDouble("conf", 1.0))
+                sonBitis.add(w.optDouble("end", -1.0))
             }
         } catch (_: Exception) { }
     }
 
-    class Duyulan(val metin: String, val kelimeler: List<Pair<String, Double>>)
+    /** kalan: her sözcüğün bitişinden cümlenin sonuna kadar geçen süre (saniye; bilinmiyorsa -1). */
+    class Duyulan(val metin: String, val kelimeler: List<Pair<String, Double>>, val kalan: List<Double> = emptyList())
+
+    /**
+     * Dar dilbilgisinde sözden sonra gelenler yazılmaz ("Asistan, YouTube'u aç" yalnız "asistan" olarak çıkar).
+     * Bu yüzden uyandırma sözünün bitişinden cümle sonuna kaç saniye kaldığı döndürülür; söz yoksa -1.
+     */
+    fun sozdenSonra(d: Duyulan): Double {
+        val k = d.kelimeler.map { it.first }
+        for (i in k.indices) {
+            val uzun = eslesir(hedef, true, k, i)
+            if (uzun == 0 || d.kelimeler[i].second < 0.6) continue
+            return d.kalan.getOrNull(i + uzun - 1) ?: -1.0
+        }
+        return -1.0
+    }
 
     /** Duyulanda uyandırma sözü var mı? Varsa ardından kaç kelime geldiğini (komut var mı) döndürür, yoksa -1. */
     fun ara(d: Duyulan): Int = ara(hedef, dilbilgisi, d)
@@ -90,24 +124,45 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
         return k.isNotBlank() && ara(hedef, dilbilgisi, Duyulan(k, emptyList())) >= 0
     }
 
+    // ---- Kısa komutlar: konuşma sesi komut tanıyıcıya da verilir ----
+
+    /** Komut tanıyıcıyı sıfırlar ve şimdiye kadarki parçaları verir (uyandırma sözü konuşma bitmeden duyulunca). */
+    fun komutBasla(onceki: List<ShortArray>) { komut?.basla(onceki) }
+
+    fun komutBesle(k: ShortArray) { komut?.besle(k) }
+
+    fun komutIptal() { komut?.iptal() }
+
     /**
-     * Uyandırma sözünden sonra söylenen kelimeler (güven değerleriyle), telefonda hemen yapılabilecek
-     * komutları anlamak için. Dar dilbilgisinde kelimeler yazıya dökülmediği için null.
+     * Komut tanıyıcının duyduğu kelimeler (güvenleriyle). beslendi=false ise cümle şimdi baştan verilir.
+     * Komut tanıyıcı yoksa ve uyandırma geniş tanımadaysa onun kelimeleri kullanılır.
      */
-    fun sonrasi(d: Duyulan): List<Pair<String, Double>>? {
-        if (dilbilgisi || d.kelimeler.isEmpty()) return null
-        val k = d.kelimeler.map { it.first }
+    fun komutKelimeleri(d: Duyulan?, beslendi: Boolean, parcalar: List<ShortArray>): List<Pair<String, Double>>? {
+        val k = komut ?: return if (!dilbilgisi && d != null && d.kelimeler.isNotEmpty()) d.kelimeler else null
+        if (!beslendi) k.basla(parcalar)
+        return k.bitir()
+    }
+
+    /** Kelimelerde uyandırma sözü varsa ondan sonrakiler; yoksa null. */
+    fun sonrasi(kelimeler: List<Pair<String, Double>>?): List<Pair<String, Double>>? {
+        if (kelimeler.isNullOrEmpty()) return null
+        val k = kelimeler.map { it.first }
         for (i in k.indices) {
             val uzun = eslesir(hedef, false, k, i)
-            if (uzun > 0) return d.kelimeler.subList(i + uzun, k.size).toList()
+            if (uzun > 0) return kelimeler.subList(i + uzun, k.size).toList()
         }
         return null
     }
 
-    /** Uyandırma sözü olmadan söylenen komutun kelimeleri (bipten sonra). */
-    fun kelimeler(d: Duyulan): List<Pair<String, Double>>? = if (dilbilgisi || d.kelimeler.isEmpty()) null else d.kelimeler
+    /** Bipten sonra söylenen komut: başta yine uyandırma sözü varsa atılır. */
+    fun komutSozu(kelimeler: List<Pair<String, Double>>?): List<Pair<String, Double>>? {
+        if (kelimeler.isNullOrEmpty()) return null
+        val uzun = eslesir(hedef, false, kelimeler.map { it.first }, 0)
+        return if (uzun > 0) kelimeler.drop(uzun) else kelimeler
+    }
 
     override fun close() {
+        try { komut?.close() } catch (_: Exception) { }
         try { tanima.close() } catch (_: Exception) { }
         try { model.close() } catch (_: Exception) { }
     }
@@ -207,15 +262,62 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
                     return null
                 }
             }
-            // Zip'in içindeki tek klasör (vosk-model-small-tr-...) ya da doğrudan kök
-            return kok.listFiles()?.firstOrNull { it.isDirectory && File(it, "am").exists() }
-                ?: kok.takeIf { File(it, "am").exists() }
+            return modelKlasoru(kok)
         }
 
-        private fun sozluk(klasor: File): Set<String>? {
-            val f = File(klasor, "graph/words.txt")
-            if (!f.exists()) return null
-            return try { f.useLines { s -> s.map { it.substringBefore(' ') }.toHashSet() } } catch (_: Exception) { null }
+        /**
+         * Zip'in içindeki model klasörü (vosk-model-small-tr-...) ya da doğrudan kök. Türkçe küçük model eski
+         * düzende: final.mdl, Gr.fst, HCLr.fst doğrudan klasörde (yeni modellerde am/final.mdl, graph/...).
+         */
+        fun modelKlasoru(kok: File): File? {
+            fun model(d: File) = File(d, "am/final.mdl").exists() || File(d, "final.mdl").exists()
+            if (model(kok)) return kok
+            return kok.listFiles()?.firstOrNull { it.isDirectory && model(it) }
         }
+
+        /** Modelin bildiği kelimeler: words.txt varsa ondan, yoksa Gr.fst'nin içindeki kelime tablosundan. */
+        fun sozluk(klasor: File): Set<String>? {
+            for (ad in listOf("graph/words.txt", "words.txt")) {
+                val f = File(klasor, ad)
+                if (f.exists()) return try { f.useLines { s -> s.map { it.substringBefore(' ') }.toHashSet() } } catch (_: Exception) { null }
+            }
+            for (ad in listOf("graph/Gr.fst", "Gr.fst")) {
+                val f = File(klasor, ad)
+                if (f.exists()) return try { fstSozlugu(f) } catch (_: Exception) { null }
+            }
+            return null
+        }
+
+        /** OpenFst ikili dosyasının başındaki giriş kelime tablosunu okur (küçük uçlu). */
+        fun fstSozlugu(f: File): Set<String>? {
+            DataInputStream(BufferedInputStream(FileInputStream(f), 1 shl 16)).use { g ->
+                fun i32(): Int = Integer.reverseBytes(g.readInt())
+                fun i64(): Long = java.lang.Long.reverseBytes(g.readLong())
+                fun yazi(): String {
+                    val n = i32()
+                    if (n < 0 || n > 4096) throw IOException("bozuk kelime")
+                    val b = ByteArray(n)
+                    g.readFully(b)
+                    return String(b, Charsets.UTF_8)
+                }
+                if (i32() != FST_IMZA) return null
+                yazi(); yazi() // fst türü, ok türü
+                i32() // sürüm
+                val bayrak = i32()
+                i64(); i64(); i64(); i64() // özellikler, başlangıç, durum ve ok sayısı
+                if (bayrak and 1 == 0) return null // kelime tablosu yok
+                if (i32() != TABLO_IMZA) return null
+                yazi() // tablo adı
+                i64() // ilk boş anahtar
+                val n = i64()
+                if (n <= 0 || n > 5_000_000) return null
+                val s = HashSet<String>((n * 2).toInt())
+                for (j in 0 until n) { s.add(yazi()); i64() }
+                return s
+            }
+        }
+
+        private const val FST_IMZA = 2125659606
+        private const val TABLO_IMZA = 2125658996
     }
 }

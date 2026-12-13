@@ -32,6 +32,9 @@ class KulakServisi : Service() {
         private const val KAPAT = "kapat"
         /** "Asistan"lı cümlenin bittiğini anlamak için sessizlik (kare; 35 x 20 ms = 0,7 sn). */
         private const val CUMLE_SONU = 35
+        /** "Asistan"ın bitişinden sonra sayılmayan kare (0,3 sn) ve komut sayılması için gereken konuşma karesi (0,24 sn). */
+        private const val ATLA = 15
+        private const val KOMUT_KARE = 12
 
         /** Uygulama öndeyken çağrılmalı (Android mikrofonu ancak öyle verir). */
         fun baslat(c: Context) {
@@ -150,8 +153,9 @@ class KulakServisi : Service() {
     }
 
     private fun dongu() {
-        val uy: Uyandirici? = try { Uyandirici(this, ayar.uyandirmaSozu) } catch (_: Throwable) { null }
-        durumYazisi = if (uy == null) "Ses modeli bulunamadı: “${ayar.uyandirmaSozu}” sözü algılanamaz" else "“${ayar.uyandirmaSozu}” sözünü bekliyor"
+        var hata = ""
+        val uy: Uyandirici? = try { Uyandirici(this, ayar.uyandirmaSozu) } catch (e: Throwable) { hata = e.message ?: e.javaClass.simpleName; null }
+        durumYazisi = if (uy == null) "Ses modeli yüklenemedi ($hata): “${ayar.uyandirmaSozu}” sözü algılanamaz" else "“${ayar.uyandirmaSozu}” sözünü bekliyor"
         val mik = Mikrofon()
         val vad = Vad()
         val kare = ShortArray(Mikrofon.KARE)
@@ -173,7 +177,7 @@ class KulakServisi : Service() {
                 if (!ekranAcik && !ayar.ekranKapaliyken && i == null) {
                     mik.kapat()
                     if (konusmada) { konusmada = false; uy?.sifirla() }
-                    if (erkenUyandi) { erkenUyandi = false; yanlisUyanma() }
+                    if (erkenUyandi) { erkenUyandi = false; uy?.komutIptal(); yanlisUyanma() }
                     durumYazisi = "Ekran kapalı, bekliyor"
                     Thread.sleep(500)
                     sayac = 0
@@ -185,9 +189,11 @@ class KulakServisi : Service() {
                     // Asistan dinlememizi istedi
                     if (i.bipli) bipiAtla(mik, kare)
                     uy?.sifirla()
+                    uy?.komutBasla(emptyList())
                     val pcm = Cumle.yakala({ okuVeTani(mik, uy, it) }, vad, i.baslamaBekle, { !calis || istek !== i })
                     val d = uy?.bitir()
-                    i.sonuc = pcm?.let { Soz(wav = Wav.yap(it), takip = i.takip, kelimeler = d?.let { x -> uy.kelimeler(x) }) }
+                    val kel = if (pcm == null) { uy?.komutIptal(); null } else uy?.komutSozu(uy.komutKelimeleri(d, true, emptyList()))
+                    i.sonuc = pcm?.let { Soz(wav = Wav.yap(it), takip = i.takip, kelimeler = kel) }
                     i.bitti.countDown()
                     if (istek === i) istek = null
                     konusmada = false; erkenUyandi = false; onceki.clear(); uy?.sifirla()
@@ -198,7 +204,7 @@ class KulakServisi : Service() {
                 // Asistan konuşurken kendi sesini duymasın
                 if (AsistanServisi.ornek?.konusuyorMu == true) {
                     if (konusmada) { konusmada = false; uy?.sifirla() }
-                    if (erkenUyandi) { erkenUyandi = false; yanlisUyanma() }
+                    if (erkenUyandi) { erkenUyandi = false; uy?.komutIptal(); yanlisUyanma() }
                     onceki.clear()
                     continue
                 }
@@ -225,9 +231,12 @@ class KulakServisi : Service() {
                 } else {
                     parcalar.add(k)
                     uy.besle(k)
-                    // Söz bitmeden "Asistan" duyulduysa hemen göster ve Gemini bağlantısını hazırla
+                    if (erkenUyandi) uy.komutBesle(k)
+                    // Söz bitmeden "Asistan" duyulduysa hemen göster, Gemini bağlantısını hazırla ve
+                    // komut tanıyıcıyı başlat (cümle bitince "YouTube'u aç" hazır olsun)
                     if (!erkenUyandi && parcalar.size % 8 == 0 && uy.kismiUyandi()) {
                         erkenUyandi = true
+                        uy.komutBasla(parcalar)
                         erkenUyan()
                     }
                     sessizKare = if (vad.sessiz(db)) sessizKare + 1 else 0
@@ -235,9 +244,12 @@ class KulakServisi : Service() {
                         konusmada = false
                         yuksek = 0
                         val d = uy.bitir()
-                        val kac = uy.ara(d)
-                        if (kac >= 0) uyandi(Cumle.birlestir(parcalar), kac, uy.sonrasi(d), uy, mik, vad, kare)
-                        else if (erkenUyandi) yanlisUyanma()
+                        var kac = uy.ara(d)
+                        if (kac >= 0 && uy.dilbilgisi) kac = if (ardindaKonusma(parcalar, uy.sozdenSonra(d), vad)) 1 else 0
+                        val beslendi = erkenUyandi
+                        val cumleParcalari = parcalar
+                        if (kac >= 0) uyandi(Cumle.birlestir(parcalar), kac, { uy.sonrasi(uy.komutKelimeleri(d, beslendi, cumleParcalari)) }, uy, mik, vad, kare)
+                        else if (erkenUyandi) { uy.komutIptal(); yanlisUyanma() }
                         erkenUyandi = false
                         parcalar = ArrayList()
                     }
@@ -250,10 +262,24 @@ class KulakServisi : Service() {
         }
     }
 
+    /**
+     * "Asistan"dan sonra konuşma sürdü mü? (Dar dilbilgisinde sonraki sözcükler yazılmadığı için sesin gücüne bakılır.)
+     * Tanıyıcı sözün bitişini biraz erken gösterdiği için ilk 0,3 sn sayılmaz; denemelerde yalnız "Asistan"
+     * denince bu kısımdan sonra hiç konuşma kalmadı, komutlu cümlelerde 30-60 kare kaldı.
+     */
+    private fun ardindaKonusma(parcalar: List<ShortArray>, saniye: Double, vad: Vad): Boolean {
+        if (saniye <= 0) return false
+        val n = (saniye * 1000 / Mikrofon.KARE_MS).toInt() - ATLA
+        if (n <= 0) return false
+        var sesli = 0
+        for (j in maxOf(0, parcalar.size - n) until parcalar.size) if (vad.konusma(vad.db(parcalar[j]))) sesli++
+        return sesli >= KOMUT_KARE
+    }
+
     /** Mikrofondan bir kare okur ve telefonun yazıya dökmesi için tanıyıcıya da verir. */
     private fun okuVeTani(mik: Mikrofon, uy: Uyandirici?, k: ShortArray): Boolean {
         val ok = mik.oku(k)
-        if (ok) uy?.besle(k)
+        if (ok) { uy?.besle(k); uy?.komutBesle(k) }
         return ok
     }
 
@@ -281,7 +307,7 @@ class KulakServisi : Service() {
     }
 
     private fun uyandi(
-        cumle: ShortArray, sonrasindaKelime: Int, sonrasi: List<Pair<String, Double>>?,
+        cumle: ShortArray, sonrasindaKelime: Int, sonrasi: () -> List<Pair<String, Double>>?,
         uy: Uyandirici, mik: Mikrofon, vad: Vad, kare: ShortArray,
     ) {
         val a = AsistanServisi.ornek ?: return
@@ -289,7 +315,7 @@ class KulakServisi : Service() {
         if (sonrasindaKelime >= 1 && Wav.saniye(cumle) > 1.2) {
             // "Asistan, YouTube'u aç" gibi tek nefeste söylendi: hepsi gider
             // (telefon anladıysa Gemini'ye hiç gitmeden yapılır)
-            a.sesliKomut(Soz(wav = Wav.yap(cumle), kelimeler = sonrasi))
+            a.sesliKomut(Soz(wav = Wav.yap(cumle), kelimeler = sonrasi()))
             return
         }
         // Sadece "Asistan" dendi: bip, sonra komutu dinle
@@ -297,9 +323,10 @@ class KulakServisi : Service() {
         a.anlat("Dinliyorum…")
         bipiAtla(mik, kare)
         uy.sifirla()
+        uy.komutBasla(emptyList())
         val komut = Cumle.yakala({ okuVeTani(mik, uy, it) }, vad, 6000, { !calis })
         val d = uy.bitir()
-        if (komut == null) { a.durum(Durum.BOSTA); a.anlat("Bir şey duyamadım"); return }
-        a.sesliKomut(Soz(wav = Wav.yap(komut), kelimeler = uy.kelimeler(d)))
+        if (komut == null) { uy.komutIptal(); a.durum(Durum.BOSTA); a.anlat("Bir şey duyamadım"); return }
+        a.sesliKomut(Soz(wav = Wav.yap(komut), kelimeler = uy.komutSozu(uy.komutKelimeleri(d, true, emptyList()))))
     }
 }

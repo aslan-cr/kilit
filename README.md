@@ -224,7 +224,7 @@ Yeniden üretmek için: `npm i meshoptimizer` sonra `node organlar/tools/bake-fe
 - **Yıkım Ustası 1.3:** çim, şantiye toprağı ve beton tabla gerçek zemin fotoğrafları oldu (`yikimustasi/src/main/assets/dokular.js`). Kaynak: ambientCG Ground037, Ground054, Concrete034 (CC0).
 - Fotoğraf dosyası yüklenemezse iki uygulama da eski üretilmiş dokulara döner.
 
-## Sesli Asistan (asistan, v1.3)
+## Sesli Asistan (asistan, v1.4)
 Gemini ile çalışan sesli asistan. "Asistan" dersin (ya da ekranın kenarındaki mikrofon balonuna dokunursun) ve ne istediğini
 söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygulama açar ve sesli cevap verir.
 - **Kurulum:** uygulamayı aç, (1) Google AI Studio'dan aldığın Gemini anahtarını yapıştır, (2) mikrofon izni ver,
@@ -248,6 +248,15 @@ söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygul
   Aralık 2026 ölçümünde `gemini-flash-latest` aynı adımı 20-55 sn'de bitiriyor ya da yoğunluk/kota hatası veriyordu,
   `gemini-2.5-flash` yeni hesaplara kapanmıştı. Kota, yoğunluk, geç cevap ya da "yok" hatası veren model beklemeden
   atlanır ve bir süre denenmez; sıradakiler `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3-flash-preview`.
+- **Uyandırma düzeltmesi (v1.4):** Vosk Türkçe modeli eski klasör düzeninde gelir (`final.mdl`, `Gr.fst`, `HCLr.fst`; `am/`
+  ve `graph/words.txt` yok); uygulama `am/` aradığı için model hiç açılmıyor, "Ses modeli bulunamadı" yazıyordu. Artık iki
+  düzen de tanınır. Sözlük (98 bin kelime) `Gr.fst` içindeki sembol tablosundan okunur. Söz sözlükteyse tanıyıcı yalnızca
+  o sözü arar: test kayıtlarında "asistan"ı her seferinde tam güvenle buldu, sıradan konuşmada hiç uyanmadı (geniş tanıma
+  aynı kayıtlarda "asıl" duyuyordu). Bu modda sözden sonrakiler yazılmadığından "Asistan, YouTube'u aç" gibi tek nefeste
+  söylenen komut, sözün bitişinden sonraki konuşmanın süresine bakarak anlaşılır. Kısa komutlar ikinci bir tanıyıcıyla
+  (`KomutTanici.kt`, ayrı iş parçacığı) yalnızca telefondaki uygulama adları ve komut sözlerinden oluşan dar listeyle
+  çözülür. Dar liste dışındaki sözler sonuçtan sessizce düştüğü için ("YouTube'da kedi videosu aç" → "youtube") tanınan
+  sözlerin konuşmanın tamamını kapsadığına bakılır; tanınmayan konuşma kalırsa istek Gemini'ye gider.
 - **Kullanım:** balona dokun ve konuş; çalışırken dokunursan durur. Sürükleyerek taşınır, uzun basınca ayarlar açılır.
   Gezinme çubuğundaki erişilebilirlik düğmesi de asistanı başlatır. Gürültüde "Klavye" ile yazarak da söylenebilir.
 - **Neler yapar:** uygulama açma, dokunma/yazma/kaydırma, ekrandakini okuma, alarm ve zamanlayıcı, fener, ses düzeyi,

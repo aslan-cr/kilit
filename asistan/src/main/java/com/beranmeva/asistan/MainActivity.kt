@@ -312,7 +312,11 @@ class MainActivity : Activity() {
         val k = KulakServisi.ornek
         when {
             !Uyandirici.modelVar(this) -> { kulakDurum.text = "Bu sürümde ses modeli yok; sürekli dinleme kullanılamaz."; kulakDurum.setTextColor(TURUNCU) }
-            k != null -> { kulakDurum.text = "✓ " + k.durumYazisi; kulakDurum.setTextColor(YESIL) }
+            k != null -> {
+                val sorun = k.durumYazisi.startsWith("Ses modeli") || k.durumYazisi.startsWith("Mikrofon")
+                kulakDurum.text = (if (sorun) "⚠ " else "✓ ") + k.durumYazisi
+                kulakDurum.setTextColor(if (sorun) TURUNCU else YESIL)
+            }
             ayar.surekli -> { kulakDurum.text = "Açılıyor…"; kulakDurum.setTextColor(GRI) }
             else -> { kulakDurum.text = "Kapalı"; kulakDurum.setTextColor(GRI) }
         }
