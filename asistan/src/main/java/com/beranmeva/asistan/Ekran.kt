@@ -5,10 +5,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Point
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.util.Base64
 import android.view.Display
-import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import java.io.ByteArrayOutputStream
@@ -39,15 +39,18 @@ object Ekran {
     private const val EN_COK_OGE = 220
     private const val EN_COK_HARF = 14000
 
+    /** Ekranın gerçek boyutu (gezinme çubuğu dahil, o anki dönüşle). Dokunuş ve görüntü koordinatları buna göre. */
     fun boyut(c: Context): Point {
-        val wm = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        if (Build.VERSION.SDK_INT >= 30) {
-            val b = wm.currentWindowMetrics.bounds
-            return Point(b.width(), b.height())
-        }
         val p = Point()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getRealSize(p)
+        try {
+            val dm = c.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            @Suppress("DEPRECATION")
+            dm.getDisplay(Display.DEFAULT_DISPLAY).getRealSize(p)
+        } catch (_: Exception) { }
+        if (p.x <= 0 || p.y <= 0) {
+            val m = c.resources.displayMetrics
+            p.set(m.widthPixels, m.heightPixels)
+        }
         return p
     }
 
