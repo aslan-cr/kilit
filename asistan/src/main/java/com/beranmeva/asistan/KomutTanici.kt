@@ -137,7 +137,7 @@ class KomutTanici(private val c: Context, model: Model, private val sozluk: Set<
         private const val ATLA = 15
         private const val PAY = 7
         private const val KAPSAM = 10
-        private const val EN_COK_KARE = 1000
+        private const val EN_COK_KARE = 1500 // 30 sn: 8 sn bekleme + 15 sn konuşma sığsın
     }
 
     override fun close() {
