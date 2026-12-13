@@ -8,8 +8,17 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.log10
 import kotlin.math.sqrt
 
-/** Kullanıcının söylediği: ya yazı (klavyeden) ya ses kaydı (WAV). takip: cevaptan sonra uyandırma sözü olmadan duyuldu. */
-class Soz(val metin: String? = null, val wav: ByteArray? = null, val takip: Boolean = false) {
+/**
+ * Kullanıcının söylediği: ya yazı (klavyeden) ya ses kaydı (WAV). takip: cevaptan sonra uyandırma sözü
+ * olmadan duyuldu. kelimeler: telefonun kendi (kaba) yazıya dökümü, kelime ve güven; "YouTube'u aç"
+ * gibi kısa komutları Gemini'siz yapmak için.
+ */
+class Soz(
+    val metin: String? = null,
+    val wav: ByteArray? = null,
+    val takip: Boolean = false,
+    val kelimeler: List<Pair<String, Double>>? = null,
+) {
     val bos: Boolean get() = metin.isNullOrBlank() && wav == null
 }
 
@@ -92,6 +101,9 @@ class Vad {
 }
 
 object Cumle {
+    /** Konuşma bu kadar susunca söz bitti sayılır (kısa tutuldu: komut hemen gitsin). */
+    const val SOZ_SONU = 800L
+
     /**
      * Mikrofondan bir cümle yakalar.
      * baslamaBekle: konuşma başlamazsa kaç ms sonra vazgeçilsin.
@@ -106,7 +118,7 @@ object Cumle {
         erken: () -> Boolean = { false },
         seviye: ((Float, Boolean) -> Unit)? = null,
         enUzun: Long = 15_000,
-        sessizlik: Long = 1_000,
+        sessizlik: Long = SOZ_SONU,
     ): ShortArray? {
         val kare = ShortArray(Mikrofon.KARE)
         val onceki = ArrayDeque<ShortArray>()

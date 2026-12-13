@@ -173,10 +173,14 @@ class Eller(private val s: AccessibilityService) {
             ?: liste.minByOrNull { mesafe(sade(it.first), a) }?.takeIf { mesafe(sade(it.first), a) <= 2 }
             ?: return "\"$ad\" adında uygulama bulunamadı. Telefondaki uygulamalar: " +
                 liste.joinToString(", ") { it.first }.take(1500)
-        if (bulunan.second == Ekran.KILIT_PAKETI) return "Aile Kilidi'ni açamam; o ebeveynlerin işi."
-        val niyet = s.packageManager.getLaunchIntentForPackage(bulunan.second) ?: return "${bulunan.first} açılamadı"
+        return paketAc(bulunan.second, bulunan.first)
+    }
+
+    fun paketAc(paket: String, ad: String): String {
+        if (paket == Ekran.KILIT_PAKETI) return "Aile Kilidi'ni açamam; o ebeveynlerin işi."
+        val niyet = s.packageManager.getLaunchIntentForPackage(paket) ?: return "$ad açılamadı"
         niyet.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        return try { s.startActivity(niyet); "${bulunan.first} açıldı" } catch (e: Exception) { "${bulunan.first} açılamadı" }
+        return try { s.startActivity(niyet); "$ad açıldı" } catch (e: Exception) { "$ad açılamadı" }
     }
 
     private fun mesafe(a: String, b: String): Int {

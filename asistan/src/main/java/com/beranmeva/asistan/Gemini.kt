@@ -1,5 +1,6 @@
 package com.beranmeva.asistan
 
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -7,6 +8,7 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 
 /** Gemini'den gelen hata. kod: HTTP kodu; eksi değerler bizim koyduğumuz durumlar. */
 class GeminiHata(val kod: Int, mesaj: String, val durum: String = "") : Exception(mesaj) {
@@ -52,11 +54,17 @@ class Gemini(private val ayar: Ayarlar) {
     @Volatile var sonModel = ""
         private set
 
+    /** Model adı|hızlı -> kabul edilen düşünme ayarının sırası. */
+    private val kabulEdilen = ConcurrentHashMap<String, Int>()
+    @Volatile private var sonIstek = 0L
+    @Volatile private var sonIsitma = 0L
+
     /**
      * İstek gönderir, cevabın düz metnini döndürür.
      * sema verilirse cevap JSON olur; araclar verilirse (ör. google_search) eklenir.
+     * hizli: düşünmeyi en aza indir (ilk adım: çoğu zaman "şunu aç" gibi kolay bir karar).
      */
-    fun uret(sistem: String?, icerik: JSONArray, sema: JSONObject? = null, araclar: JSONArray? = null): String {
+    fun uret(sistem: String?, icerik: JSONArray, sema: JSONObject? = null, araclar: JSONArray? = null, hizli: Boolean = false): String {
         kesildi = false
         val adaylar = modelAdaylari().toMutableList()
         var sonHata: Exception? = null
@@ -64,20 +72,24 @@ class Gemini(private val ayar: Ayarlar) {
         var i = 0
         while (i < adaylar.size) {
             val m = adaylar[i++]
-            var dusunmeli = dusunme(m) != null
+            val secenek = dusunmeSecenekleri(m, hizli)
+            val anahtar = "$m|$hizli"
+            var s = kabulEdilen[anahtar] ?: 0
             var deneme = 0
             while (true) {
                 if (kesildi) throw IOException("kesildi")
                 try {
-                    val govde = govde(sistem, icerik, sema, araclar, if (dusunmeli) dusunme(m) else null)
+                    val govde = govde(sistem, icerik, sema, araclar, secenek[s])
                     val cevap = istek(m, govde)
+                    kabulEdilen[anahtar] = s
                     sonModel = m
+                    sonIstek = SystemClock.elapsedRealtime()
                     if (ayar.model.isEmpty()) ayar.calisanModel = m
                     return cevap
                 } catch (e: GeminiHata) {
                     sonHata = e
-                    // Bazı modeller düşünme ayarını tanımaz: bir kez ayarsız dene.
-                    if (e.kod == 400 && dusunmeli && !e.anahtarHatasi) { dusunmeli = false; continue }
+                    // Bu model bu düşünme ayarını tanımıyor: sıradaki ayarı dene (sonuncusu ayarsız).
+                    if (e.kod == 400 && s < secenek.size - 1 && !e.anahtarHatasi) { s++; continue }
                     // Kısa süreli yoğunluk: biraz bekleyip yeniden dene.
                     if ((e.kod == 429 || e.kod >= 500 || e.kod == GeminiHata.KOD_BOS) && deneme < 2) {
                         deneme++
@@ -98,6 +110,28 @@ class Gemini(private val ayar: Ayarlar) {
             }
         }
         throw sonHata ?: GeminiHata(404, "Kullanılabilir model bulunamadı")
+    }
+
+    /**
+     * Bağlantıyı önceden kurar (DNS + şifreli el sıkışma). Kullanıcı konuşurken çağrılır;
+     * asıl istek gelince hazır bağlantı kullanıldığı için ilk cevap yarım saniye kadar erken gelir.
+     */
+    fun isit() {
+        if (ayar.anahtar.isEmpty()) return
+        val simdi = SystemClock.elapsedRealtime()
+        if (simdi - sonIstek < 45_000 || simdi - sonIsitma < 5_000) return
+        sonIsitma = simdi
+        try {
+            val m = modelAdaylari().firstOrNull() ?: return
+            val c = URL("$ADRES/$m").openConnection() as HttpURLConnection
+            c.connectTimeout = 10000
+            c.readTimeout = 10000
+            c.setRequestProperty("x-goog-api-key", ayar.anahtar)
+            val kod = c.responseCode
+            // Cevabı sonuna kadar okuyup kapatınca bağlantı havuza döner (disconnect çağrılmaz).
+            (if (kod in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() }
+            if (kod in 200..299) sonIstek = SystemClock.elapsedRealtime()
+        } catch (_: Exception) { }
     }
 
     /** Hesabın kullanabildiği metin modelleri (yeni ve kararlı olanlar önce). */
@@ -135,11 +169,19 @@ class Gemini(private val ayar: Ayarlar) {
         return (listOf(ayar.calisanModel) + VARSAYILAN).filter { it.isNotEmpty() }.distinct()
     }
 
-    /** Hızlı cevap için düşünmeyi kıs (model bilinmiyorsa ayar gönderilmez). */
-    private fun dusunme(m: String): JSONObject? = when {
-        m.startsWith("gemini-2.5") -> JSONObject().put("thinkingBudget", 512)
-        m.startsWith("gemini-3") || m.contains("latest") -> JSONObject().put("thinkingLevel", "low")
-        else -> null
+    /**
+     * Denenecek düşünme ayarları, sırayla (model birini tanımazsa sıradaki; sonuncusu ayarsız).
+     * Hangisinin kabul edildiği model başına hatırlanır, yani deneme bir kez yaşanır.
+     */
+    private fun dusunmeSecenekleri(m: String, hizli: Boolean): List<JSONObject?> {
+        fun butce(b: Int) = JSONObject().put("thinkingBudget", b)
+        fun seviye(s: String) = JSONObject().put("thinkingLevel", s)
+        return when {
+            m.startsWith("gemini-2.5") -> if (hizli) listOf(butce(0), butce(128), null) else listOf(butce(512), null)
+            m.startsWith("gemini-3") || m.contains("latest") ->
+                if (hizli) listOf(seviye("minimal"), seviye("low"), butce(0), null) else listOf(seviye("low"), butce(512), null)
+            else -> listOf(null)
+        }
     }
 
     private fun govde(sistem: String?, icerik: JSONArray, sema: JSONObject?, araclar: JSONArray?, dusun: JSONObject?): JSONObject {
@@ -170,8 +212,8 @@ class Gemini(private val ayar: Ayarlar) {
             c.setRequestProperty("x-goog-api-key", ayar.anahtar)
             c.outputStream.use { it.write(govde.toString().toByteArray(Charsets.UTF_8)) }
             kod = c.responseCode
-            txt = (if (kod in 200..299) c.inputStream else c.errorStream)?.bufferedReader(Charsets.UTF_8)?.readText() ?: ""
-            c.disconnect()
+            // use{} akışı kapatır; disconnect çağrılmadığı için bağlantı sonraki istek için açık kalır.
+            txt = (if (kod in 200..299) c.inputStream else c.errorStream)?.use { it.bufferedReader(Charsets.UTF_8).readText() } ?: ""
         } catch (e: UnknownHostException) {
             throw GeminiHata(GeminiHata.KOD_INTERNET, "internet yok")
         } catch (e: SocketTimeoutException) {

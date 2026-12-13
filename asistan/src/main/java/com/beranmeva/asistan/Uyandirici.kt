@@ -78,6 +78,35 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
     /** Duyulanda uyandırma sözü var mı? Varsa ardından kaç kelime geldiğini (komut var mı) döndürür, yoksa -1. */
     fun ara(d: Duyulan): Int = ara(hedef, dilbilgisi, d)
 
+    /** Konuşma sürerken şimdiye kadar anlaşılan (sonu kesin olmayan) yazı. */
+    fun kismi(): String {
+        val p = try { JSONObject(tanima.partialResult).optString("partial") } catch (_: Exception) { "" }
+        return (biriken.toString() + " " + p).trim()
+    }
+
+    /** Konuşma bitmeden uyandırma sözü duyuldu mu? (Balonu hemen kırmızı yapmak ve bağlantıyı hazırlamak için.) */
+    fun kismiUyandi(): Boolean {
+        val k = kismi()
+        return k.isNotBlank() && ara(hedef, dilbilgisi, Duyulan(k, emptyList())) >= 0
+    }
+
+    /**
+     * Uyandırma sözünden sonra söylenen kelimeler (güven değerleriyle), telefonda hemen yapılabilecek
+     * komutları anlamak için. Dar dilbilgisinde kelimeler yazıya dökülmediği için null.
+     */
+    fun sonrasi(d: Duyulan): List<Pair<String, Double>>? {
+        if (dilbilgisi || d.kelimeler.isEmpty()) return null
+        val k = d.kelimeler.map { it.first }
+        for (i in k.indices) {
+            val uzun = eslesir(hedef, false, k, i)
+            if (uzun > 0) return d.kelimeler.subList(i + uzun, k.size).toList()
+        }
+        return null
+    }
+
+    /** Uyandırma sözü olmadan söylenen komutun kelimeleri (bipten sonra). */
+    fun kelimeler(d: Duyulan): List<Pair<String, Double>>? = if (dilbilgisi || d.kelimeler.isEmpty()) null else d.kelimeler
+
     override fun close() {
         try { tanima.close() } catch (_: Exception) { }
         try { model.close() } catch (_: Exception) { }
@@ -107,7 +136,7 @@ class Uyandirici(c: Context, soz: String) : AutoCloseable {
         }
 
         /** k[i]'den başlayan sözcükler uyandırma sözüne uyuyorsa kaç sözcük tuttuğu, uymuyorsa 0. */
-        private fun eslesir(hedef: List<String>, dilbilgisi: Boolean, k: List<String>, i: Int): Int {
+        fun eslesir(hedef: List<String>, dilbilgisi: Boolean, k: List<String>, i: Int): Int {
             if (hedef.size == 1) {
                 if (benzer(k[i], hedef[0], dilbilgisi)) return 1
                 if (!dilbilgisi && i + 1 < k.size && benzer(k[i] + k[i + 1], hedef[0], false)) return 2

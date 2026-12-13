@@ -224,7 +224,7 @@ Yeniden üretmek için: `npm i meshoptimizer` sonra `node organlar/tools/bake-fe
 - **Yıkım Ustası 1.3:** çim, şantiye toprağı ve beton tabla gerçek zemin fotoğrafları oldu (`yikimustasi/src/main/assets/dokular.js`). Kaynak: ambientCG Ground037, Ground054, Concrete034 (CC0).
 - Fotoğraf dosyası yüklenemezse iki uygulama da eski üretilmiş dokulara döner.
 
-## Sesli Asistan (asistan, v1.1)
+## Sesli Asistan (asistan, v1.2)
 Gemini ile çalışan sesli asistan. "Asistan" dersin (ya da ekranın kenarındaki mikrofon balonuna dokunursun) ve ne istediğini
 söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygulama açar ve sesli cevap verir.
 - **Kurulum:** uygulamayı aç, (1) Google AI Studio'dan aldığın Gemini anahtarını yapıştır, (2) mikrofon izni ver,
@@ -237,6 +237,13 @@ söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygul
   "Asistan" + bip + komut ya da tek nefeste "Asistan, YouTube'u aç". Çalışırken "Asistan" = dur. Cevaptan sonra 5 saniye
   "Asistan" demeden devam edilebilir. Android kuralı gereği sürekli dinlerken bildirim ve yeşil mikrofon işareti görünür.
   Ekran kapalıyken varsayılan olarak dinlemez (ayarla açılır, daha çok pil). Uyandırma sözü ayarlardan değiştirilebilir.
+- **Hız (v1.2):** "YouTube'u aç", "kamerayı aç", "feneri aç/kapat", "sesi aç/kıs/kapat" gibi kısa komutları telefon kendisi
+  anlar (Vosk yazıya döker, `HizliKomut.kt` telefondaki uygulamalarla eşleştirir) ve Gemini'ye hiç gitmeden, söz biter bitmez
+  yapar. Emin olmadığı her şey (fazladan kelime, düşük güven, adı benzeyen iki uygulama, "interneti aç" gibi iki anlamlı
+  istekler, Aile Kilidi) Gemini'ye gider. Gemini'ye giden isteklerde: ilk adımda düşünme en aza iner ve ekran görüntüsü
+  gönderilmez (gerekirse Gemini `ekrana_bak` ister), tek adımlık işler tek cevapla biter (`son`), bağlantı kullanıcı
+  konuşurken hazırlanır ve sonraki isteklerde yeniden kullanılır, konuşmanın bittiği 0,7-0,8 saniyelik sessizlikten anlaşılır.
+  "Asistan" daha cümle bitmeden duyulunca balon hemen kırmızı olur.
 - **Kullanım:** balona dokun ve konuş; çalışırken dokunursan durur. Sürükleyerek taşınır, uzun basınca ayarlar açılır.
   Gezinme çubuğundaki erişilebilirlik düğmesi de asistanı başlatır. Gürültüde "Klavye" ile yazarak da söylenebilir.
 - **Neler yapar:** uygulama açma, dokunma/yazma/kaydırma, ekrandakini okuma, alarm ve zamanlayıcı, fener, ses düzeyi,

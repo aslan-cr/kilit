@@ -26,6 +26,7 @@ class Ses(c: Context) : TextToSpeech.OnInitListener {
     override fun onInit(durum: Int) {
         if (durum == TextToSpeech.SUCCESS) {
             tts.language = Locale("tr", "TR")
+            tts.setSpeechRate(1.1f) // biraz hızlı: cevaplar daha çabuk biter
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) { konusuyor?.invoke(true) }
                 override fun onDone(id: String?) { bitir(id) }

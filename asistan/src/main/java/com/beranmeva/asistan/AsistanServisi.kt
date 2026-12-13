@@ -54,6 +54,7 @@ class AsistanServisi : AccessibilityService() {
     @Volatile private var calisiyor = false
     @Volatile private var sonOlay = 0L
     private var hafiza = Ajan.Hafiza()
+    private val eller by lazy { Eller(this) }
 
     // Dinleme isteği: DinleActivity sonucu buraya bırakır.
     private class Cevap(val soz: Soz?)
@@ -168,9 +169,11 @@ class AsistanServisi : AccessibilityService() {
                 }
                 var devam = 0
                 while (soz != null && !iptal) {
-                    if (soz.metin != null) anlat("“${soz.metin}”") else if (!soz.takip) anlat("Anlamaya çalışıyorum…")
                     val simdi = System.currentTimeMillis()
                     if (simdi - hafiza.sonKullanim > DEVAM_SURESI || hafiza.turlar.size > 60) hafiza = Ajan.Hafiza()
+                    // "YouTube'u aç" gibi kısa bir komutu telefon kendisi anladıysa Gemini'yi beklemeden yap.
+                    if (!soz.takip && hizliYap(soz)) break
+                    if (soz.metin != null) anlat("“${soz.metin}”") else if (!soz.takip) anlat("Anlamaya çalışıyorum…")
                     val cevapVerdi = Ajan(this).calis(soz, hafiza)
                     // Sürekli dinlemede sesli bir cevaptan sonra kısa bir süre "Asistan" demeden devam edilebilir
                     // (en çok 5 kez üst üste; söz asistana değilse ya da sessiz biterse dinleme kapanır).
@@ -179,8 +182,8 @@ class AsistanServisi : AccessibilityService() {
                     ses.bitmesiniBekle()
                     if (iptal) break
                     durum(Durum.DINLIYOR)
-                    val pcm = kulak.dinle(5000, bipli = false)
-                    soz = if (pcm == null || iptal) null else Soz(wav = Wav.yap(pcm), takip = true)
+                    soz = kulak.dinle(5000, bipli = false, takip = true)
+                    if (iptal) soz = null
                 }
             } catch (e: Exception) {
                 if (!iptal) { anlat("Bir hata oldu"); ses.soyle("Bir hata oldu, tekrar dener misin?") }
@@ -216,10 +219,10 @@ class AsistanServisi : AccessibilityService() {
      */
     fun dinle(soru: String?): Soz? {
         durum(Durum.DINLIYOR)
+        isit()
         KulakServisi.ornek?.let { k ->
             anlat(soru ?: "Dinliyorum…")
-            val pcm = k.dinle(8000, bipli = true) ?: return null
-            return Soz(wav = Wav.yap(pcm))
+            return k.dinle(8000, bipli = true)
         }
         val kuyruk = ArrayBlockingQueue<Cevap>(1)
         val id: Int
@@ -242,6 +245,40 @@ class AsistanServisi : AccessibilityService() {
         while (dinlemeAcik && SystemClock.uptimeMillis() - bas < 2000) Thread.sleep(50)
         Thread.sleep(250)
         return c?.soz?.takeIf { !it.bos }
+    }
+
+    /** Kullanıcı konuşurken Gemini bağlantısını arka planda hazırlar. */
+    fun isit() {
+        Thread { try { gemini.isit() } catch (_: Exception) { } }.start()
+    }
+
+    /**
+     * Telefonun kendi yazıya dökümünden kısa bir komut anlaşıldıysa (uygulama aç, fener, ses) hemen yapar.
+     * Yapamazsa ya da emin değilse false döner ve istek her zamanki gibi Gemini'ye gider.
+     */
+    private fun hizliYap(soz: Soz): Boolean {
+        val kelimeler = soz.kelimeler ?: return false
+        val k = try { HizliKomut.coz(kelimeler, HizliKomut.uygulamalar(this)) } catch (_: Exception) { null } ?: return false
+        if (iptal) return false
+        durum(Durum.YAPIYOR)
+        val sonuc = try {
+            when (k.tur) {
+                HizliKomut.Tur.UYGULAMA -> eller.paketAc(k.paket, k.ad)
+                HizliKomut.Tur.FENER -> eller.fener(k.acik)
+                HizliKomut.Tur.SES -> when (k.yon) {
+                    "kapat" -> eller.sesSeviyesi("kapat")
+                    "kis" -> eller.sesSeviyesi("asagi")
+                    else -> { eller.sesSeviyesi("ac"); eller.sesSeviyesi("yukari") }
+                }
+            }
+        } catch (_: Exception) { return false } // ör. Rahatsız Etmeyin açıkken ses değişmez: Gemini'ye bırak
+        if (sonuc.contains("amadı") || sonuc.contains("yok") || sonuc.contains("açamam")) return false
+        anlat(sonuc.replaceFirstChar { it.titlecase() })
+        // Bir sonraki istek bunun devamı olabilir ("şimdi kedi videosu ara"): Gemini ne yapıldığını bilsin.
+        val duyulan = kelimeler.joinToString(" ") { it.first }
+        hafiza.not = "(Önceki isteği telefon kendisi yaptı: “$duyulan” → $sonuc)"
+        hafiza.sonKullanim = System.currentTimeMillis()
+        return true
     }
 
     /** DinleActivity sonucu bildirir. */

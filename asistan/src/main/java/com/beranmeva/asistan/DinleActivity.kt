@@ -166,6 +166,7 @@ class DinleActivity : Activity() {
         kayitVar = true
         durumYazi.text = "Dinliyorum… konuş"
         halka.dinliyor = true
+        AsistanServisi.ornek?.isit() // kullanıcı konuşurken Gemini bağlantısı hazırlansın
         Thread {
             val mik = Mikrofon()
             if (!mik.ac()) {

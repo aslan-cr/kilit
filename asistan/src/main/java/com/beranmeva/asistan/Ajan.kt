@@ -20,6 +20,8 @@ class Ajan(private val s: AsistanServisi) {
     class Hafiza {
         val turlar = ArrayList<JSONObject>()
         var sonKullanim = 0L
+        /** Tek adımda biten (ya da telefonda hemen yapılan) son işin sonucu; sonraki isteğin başına eklenir. */
+        var not = ""
     }
 
     /** İşi yapar. Sesli bir cevapla bittiyse true döner (o zaman "Asistan" demeden devam dinlenebilir). */
@@ -32,6 +34,7 @@ class Ajan(private val s: AsistanServisi) {
         var sonEylem = ""
         var tekrar = 0
         var oncekiAnahtar = ""
+        var bakIstendi = false
 
         for (adim in 1..EN_COK_ADIM) {
             if (s.iptal) return false
@@ -42,7 +45,11 @@ class Ajan(private val s: AsistanServisi) {
                 s.ses.soyle("Aile Kilidi ekranı açıkken bir şey yapamam.")
                 return false
             }
-            val resim = if (s.ayar.goruntu) Ekran.goruntu(s) else null
+            // Hız için ilk adımda görüntü yok (öğe listesi çoğu zaman yeter; gerekirse ekrana_bak ister).
+            // Öğe listesi neredeyse boşsa (oyun, video, harita) ilk adımda da gönderilir.
+            val resimGerek = bakIstendi || adim > 1 || ekran.ogeler.size < AZ_OGE
+            bakIstendi = false
+            val resim = if (s.ayar.goruntu && resimGerek) Ekran.goruntu(s) else null
             if (s.iptal) return false
 
             val bas = StringBuilder()
@@ -53,6 +60,7 @@ class Ajan(private val s: AsistanServisi) {
                     else -> "KULLANICININ YENİ İSTEĞİ: "
                 })
                 bas.append(if (komut.metin != null) "\"${komut.metin}\"" else SES).append('\n')
+                if (hafiza.not.isNotEmpty()) { bas.append(hafiza.not).append('\n'); hafiza.not = "" }
             } else bas.append("Son eylem: ").append(sonEylem).append(" → ").append(sonuc).append('\n')
             bas.append("Adım ").append(adim).append('/').append(EN_COK_ADIM).append(" · ").append(simdi()).append('\n')
             if (tekrar >= 2) bas.append("UYARI: Aynı eylemi tekrarlıyorsun ve ekran değişmiyor. Başka bir yol dene ya da bitir.\n")
@@ -65,7 +73,7 @@ class Ajan(private val s: AsistanServisi) {
 
             val cevap: String
             try {
-                cevap = gemini.uret(SISTEM, kisalt(hafiza.turlar), SEMA)
+                cevap = gemini.uret(SISTEM, kisalt(hafiza.turlar), SEMA, hizli = adim == 1)
             } catch (e: GeminiHata) {
                 hafiza.turlar.removeAt(hafiza.turlar.size - 1)
                 if (!s.iptal) { s.anlat(e.insanca()); s.ses.soyle(e.insanca()) }
@@ -167,15 +175,30 @@ class Ajan(private val s: AsistanServisi) {
                     Thread.sleep((sn * 1000).toLong())
                     "beklendi"
                 }
+                "ekrana_bak" -> if (s.ayar.goruntu) { bakIstendi = true; "ekran görüntüsü sonraki adımda ekte" }
+                    else "ekran görüntüsü ayarlarda kapalı; sadece öğe listesine bakabilirsin"
                 else -> "bilinmeyen eylem \"$eylem\""
             }
             if (s.iptal) return false
+            // Tek adımlık iş ("YouTube'u aç", "feneri aç") başarıyla yapıldı: Gemini'ye bir daha sormadan bitir.
+            if (j.optBoolean("son") && eylem !in SONU_GORULMELI && basarili(sonuc)) {
+                hafiza.not = "(Önceki isteğin son eylemi: $sonEylem → $sonuc)"
+                s.durum(Durum.BOSTA)
+                return false
+            }
+            if (eylem == "ekrana_bak") continue
             // Ekranın yerleşmesini bekle (yeni sayfa, açılan uygulama...)
-            s.sakinlesmeyiBekle(if (eylem == "uygulama_ac" || eylem == "baglanti_ac") 1200 else 350)
+            s.sakinlesmeyiBekle(if (eylem == "uygulama_ac" || eylem == "baglanti_ac") 800 else 300)
         }
         s.anlat("Çok uzun sürdü, durdum")
         s.ses.soyle("Bu iş çok uzun sürdü, burada duruyorum.")
         return false
+    }
+
+    /** Eylemin sonucu bir başarısızlık bildirmiyor mu? */
+    private fun basarili(sonuc: String): Boolean {
+        val k = sonuc.lowercase(Locale("tr", "TR"))
+        return HATA_IZI.none { k.contains(it) }
     }
 
     private fun hedefYok(no: Int) = if (no <= 0) "hedef numarası gerekli" else "[$no] numaralı öğe yok; güncel ekran listesine bak"
@@ -223,6 +246,13 @@ class Ajan(private val s: AsistanServisi) {
 
     companion object {
         const val EN_COK_ADIM = 30
+        /** İlk adımda bundan az öğe varsa ekran görüntüsü de gönderilir. */
+        private const val AZ_OGE = 8
+        /** Sonucu görülmeden bitirilemeyecek eylemler ("son" işaretlense bile). */
+        private val SONU_GORULMELI = setOf("sor", "bitir", "bekle", "internette_ara", "ekrana_bak")
+        /** Eller'in başarısızlık cümlelerinde geçen parçalar. */
+        private val HATA_IZI = listOf("amadı", "emedi", "bulunamadı", "yok", "gerekli", "yasak", "geçersiz", "kabul etmedi",
+            "açamam", "yazmam", "boş", "olmalı", "bilinmeyen")
         private const val AYRAC = "EKRAN:\n"
         /** Ses kaydının yeri; Gemini söyleneni yazıya dökünce yerine o yazılır. */
         private const val SES = "«SES»"
@@ -262,7 +292,7 @@ class Ajan(private val s: AsistanServisi) {
             "dokun", "uzun_bas", "yaz", "enter", "kaydir", "noktaya_dokun", "surukle",
             "geri", "ana_ekran", "son_uygulamalar", "bildirimler", "hizli_ayarlar",
             "uygulama_ac", "baglanti_ac", "alarm_kur", "zamanlayici", "fener_ac", "fener_kapat",
-            "ses_seviyesi", "internette_ara", "bekle", "sor", "bitir",
+            "ses_seviyesi", "internette_ara", "ekrana_bak", "bekle", "sor", "bitir",
         )
 
         private fun tip(t: String, aciklama: String) = JSONObject().put("type", t).put("description", aciklama)
@@ -280,9 +310,10 @@ class Ajan(private val s: AsistanServisi) {
                 .put("x", tip("INTEGER", "0-1000")).put("y", tip("INTEGER", "0-1000"))
                 .put("x2", tip("INTEGER", "0-1000")).put("y2", tip("INTEGER", "0-1000"))
                 .put("saniye", tip("NUMBER", "bekle ve zamanlayici için saniye"))
-                .put("etiket", tip("STRING", "alarm adı (isteğe bağlı)")))
+                .put("etiket", tip("STRING", "alarm adı (isteğe bağlı)"))
+                .put("son", tip("BOOLEAN", "Bu eylem başarılı olunca istek tamamen bitmiş olacaksa true (ör. sadece 'YouTube'u aç', 'feneri aç'). Sonucu görmen gerekiyorsa false.")))
             .put("required", JSONArray(listOf("dusunce", "eylem")))
-            .put("propertyOrdering", JSONArray(listOf("duyulan", "dusunce", "soyle", "eylem", "hedef", "metin", "yon", "x", "y", "x2", "y2", "saniye", "etiket")))
+            .put("propertyOrdering", JSONArray(listOf("duyulan", "dusunce", "soyle", "eylem", "hedef", "metin", "yon", "x", "y", "x2", "y2", "saniye", "etiket", "son")))
 
         val SISTEM = """
 Sen "Sesli Asistan"sın: bir Android telefonda çalışan, Türkçe konuşan sesli asistan. Kullanıcı sana sesle bir şey söyler; sen telefonun ekranını okur, senin yerine dokunarak, yazarak, kaydırarak işi yaparsın. Bazen sadece soru sorar, o zaman cevaplarsın.
@@ -302,9 +333,15 @@ EYLEMLER:
 - baglanti_ac (metin = adres): web sayfası (https://...), harita (geo:0,0?q=yer), e-posta (mailto:), telefon (tel:numara sadece çeviriciye yazar). Google'da aramak için https://www.google.com/search?q=...
 - alarm_kur (metin = "07:30", etiket), zamanlayici (saniye), fener_ac, fener_kapat, ses_seviyesi (metin).
 - internette_ara (metin = soru): güncel bilgi (hava durumu, haber, maç, kur, açılış saatleri...) için Google aramalı kısa cevap getirir. Sonucu bitir ile kullanıcıya söyle.
+- ekrana_bak: ekranın görüntüsünü ister; sonraki adımda ekte gelir. İlk adımda (hız için) görüntü gönderilmez: öğe listesi yetmiyorsa (fotoğraf, video, oyun, harita, listede olmayan yazı) bunu kullan.
 - bekle (saniye): sayfa yükleniyorsa.
 - sor (metin = soru): kullanıcıya sesli sorar ve sesli cevabını alır.
 - bitir (metin = kullanıcıya okunacak son cevap): iş bitti, olmadı ya da soru cevaplandı.
+
+HIZ ÇOK ÖNEMLİ: kullanıcı söyler söylemez iş olsun.
+- Tek eylemle biten isteklerde (uygulama aç, fener, alarm, zamanlayıcı, ses, geri, ana ekran, bir adresi aç, tek bir düğmeye dokun) son=true yap: eylem başarılı olursa iş orada biter, sana yeni ekran gelmez. Örnek: "YouTube'u aç" → uygulama_ac "YouTube", son=true. "YouTube'da kedi videosu aç" gibi arkası olan işlerde son=false.
+- son=true iken soyle'yi boş bırak (uygulamanın açılması zaten cevaptır); alarm ve zamanlayıcıda çok kısa onay olabilir ("Alarmı yedi buçuğa kurdum").
+- dusunce alanını tek kısa cümle yaz.
 
 NASIL ÇALIŞIRSIN:
 - Bilgi sorusu (ekranla ilgisi yoksa: "kaç gram", "bana fıkra anlat") ise hiçbir şeye dokunmadan bitir ile cevapla. Güncel bilgi gerekiyorsa önce internette_ara.

@@ -11,8 +11,8 @@ android {
         applicationId = "com.beranmeva.asistan"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         // Uyandırma sözü için ses tanıma kitaplığı (Vosk) sadece telefon işlemcileri için
         ndk {
             abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a"))
