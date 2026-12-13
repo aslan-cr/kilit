@@ -281,7 +281,8 @@ class MainActivity : Activity() {
 
     private fun erisilebilirlikAc() {
         if (Build.VERSION.SDK_INT >= 33) {
-            val i = Intent(Settings.ACTION_ACCESSIBILITY_DETAILS_SETTINGS)
+            // Doğrudan bu servisin ayar sayfası (sabit herkese açık SDK'da yok; açılmazsa genel listeye düşer).
+            val i = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
                 .putExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName(this, AsistanServisi::class.java).flattenToString())
             if (ac(i, sessiz = true)) return
         }
