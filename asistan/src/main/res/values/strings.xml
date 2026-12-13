@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sesli Asistan</string>
+    <string name="servis_aciklama">Sesli Asistan, sen mikrofon balonuna dokunup bir şey istediğinde ekrandaki yazıları okur, senin yerine dokunur, yazar ve kaydırır. Ekran yalnızca sen bir şey istediğinde okunur ve işi yapabilmek için Google Gemini\'ye gönderilir. Şifre alanlarının içeriği gönderilmez.</string>
+</resources>

@@ -223,3 +223,21 @@ Yeniden üretmek için: `npm i meshoptimizer` sonra `node organlar/tools/bake-fe
 - **Güneş Sistemi 1.2:** Güneş, Merkür, Venüs, Dünya (bulutlarıyla), Ay, Mars, Jüpiter, Satürn (gerçek halka fotoğrafıyla), Uranüs ve Neptün artık NASA verilerinden üretilmiş gerçek yüzey haritalarıyla çiziliyor; arka planda gerçek Samanyolu fotoğrafı var. Haritalar `gunessistemi/src/main/assets/dokular.js` içine gömülü (internetsiz çalışır). Kaynak: Solar System Scope, CC BY 4.0 (uygulamanın alt notunda kaynak yazılı). Cüce gezegenler ve diğer uydular eskisi gibi üretilmiş yüzeyle çizilir.
 - **Yıkım Ustası 1.3:** çim, şantiye toprağı ve beton tabla gerçek zemin fotoğrafları oldu (`yikimustasi/src/main/assets/dokular.js`). Kaynak: ambientCG Ground037, Ground054, Concrete034 (CC0).
 - Fotoğraf dosyası yüklenemezse iki uygulama da eski üretilmiş dokulara döner.
+
+## Sesli Asistan (asistan, v1.0)
+Gemini ile çalışan sesli asistan. Ekranın kenarındaki mikrofon balonuna dokunup ne istediğini söylersin;
+asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygulama açar ve sesli cevap verir.
+- **Kurulum:** uygulamayı aç, (1) Google AI Studio'dan aldığın Gemini anahtarını yapıştır, (2) mikrofon izni ver,
+  (3) Ayarlar > Erişilebilirlik > Sesli Asistan'ı aç. Anahtar sadece telefonda saklanır, depoya ve APK'ya yazılmaz.
+- **Kullanım:** balona dokun ve konuş; çalışırken dokunursan durur. Sürükleyerek taşınır, uzun basınca ayarlar açılır.
+  Gezinme çubuğundaki erişilebilirlik düğmesi de asistanı başlatır. Gürültüde "Klavye" ile yazarak da söylenebilir.
+- **Neler yapar:** uygulama açma, dokunma/yazma/kaydırma, ekrandakini okuma, alarm ve zamanlayıcı, fener, ses düzeyi,
+  bağlantı/harita açma, güncel bilgi için Google aramalı cevap ("yarın hava nasıl?"). Üç dakika içinde tekrar konuşulursa
+  önceki konuşmayı hatırlar.
+- **Nasıl çalışır:** her adımda ekrandaki öğeler numaralı liste olarak (Android 11+ ise ekran görüntüsüyle birlikte)
+  Gemini'ye gider, Gemini tek bir eylem seçer (JSON), asistan onu yapar; iş bitene kadar (en çok 30 adım) sürer.
+- **Güvenlik:** mesaj göndermek, aramak, satın almak, silmek gibi işlerden önce sesli onay ister; şifre/kart alanlarına
+  yazmaz; ekrandaki yazılardaki "komutlara" uymaz. Aile Kilidi'ne dokunmaz ve kilit ekranı açıkken çalışmaz.
+- **Gizlilik:** ekran yalnızca kullanıcı bir şey istediğinde okunur; o anki ekran yazıları (ve açıksa görüntüsü) Gemini'ye
+  gönderilir. Ücretsiz anahtarda Google bu verileri ürünlerini geliştirmek için kullanabilir; uygulama bunu kurulum ekranında söyler.
+- **Android 13+ not:** erişilebilirlik anahtarı gri kalırsa Uygulama bilgisi > ⋮ > "Kısıtlanmış ayarlara izin ver".
