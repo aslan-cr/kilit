@@ -4,6 +4,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Sürekli dinleme: mikrofon ön plan servisi ve bildirimi -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- "YouTube'u aç" gibi isteklerde telefondaki uygulamaları adıyla bulabilmek için -->
     <queries>
@@ -45,6 +50,22 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Sürekli dinlemeyi başlatmak için bir an açılıp kapanan görünmez ekran
+             (Android mikrofonu ancak uygulama öndeyken başlatılan servise verir). -->
+        <activity
+            android:name=".BaslatActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Sürekli dinleme: "Asistan" sözünü telefonda bekler -->
+        <service
+            android:name=".KulakServisi"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Ekranı okuyup dokunan, yazan, kaydıran erişilebilirlik servisi -->
         <service

@@ -1,6 +1,7 @@
 package com.beranmeva.asistan
 
 import android.accessibilityservice.AccessibilityService
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -21,32 +22,44 @@ class Ajan(private val s: AsistanServisi) {
         var sonKullanim = 0L
     }
 
-    fun calis(komut: String, hafiza: Hafiza) {
+    /** İşi yapar. Sesli bir cevapla bittiyse true döner (o zaman "Asistan" demeden devam dinlenebilir). */
+    fun calis(komut: Soz, hafiza: Hafiza): Boolean {
         val gemini = s.gemini
         val yeniKonusma = hafiza.turlar.isEmpty()
         var sonuc = ""
+        // Bir sonraki Gemini isteğine eklenecek ses kaydı (komutun ya da bir soruya verilen cevabın kendisi)
+        var bekleyenSes: ByteArray? = komut.wav
         var sonEylem = ""
         var tekrar = 0
         var oncekiAnahtar = ""
 
         for (adim in 1..EN_COK_ADIM) {
-            if (s.iptal) return
+            if (s.iptal) return false
             s.durum(Durum.DUSUNUYOR)
             val ekran = Ekran.oku(s)
             if (ekran.kilitAcik) {
                 s.anlat("Aile Kilidi ekranı açık")
                 s.ses.soyle("Aile Kilidi ekranı açıkken bir şey yapamam.")
-                return
+                return false
             }
             val resim = if (s.ayar.goruntu) Ekran.goruntu(s) else null
-            if (s.iptal) return
+            if (s.iptal) return false
 
             val bas = StringBuilder()
-            if (adim == 1) bas.append(if (yeniKonusma) "KULLANICININ İSTEĞİ: " else "KULLANICININ YENİ İSTEĞİ: ").append('"').append(komut).append("\"\n")
-            else bas.append("Son eylem: ").append(sonEylem).append(" → ").append(sonuc).append('\n')
+            if (adim == 1) {
+                bas.append(when {
+                    komut.takip -> "KULLANICININ YENİ SÖZÜ (cevabından sonra uyandırma sözü olmadan duyuldu; sana söylenmemişse, ör. başkasıyla konuşma ya da TV sesiyse, metni boş bırakıp bitir): "
+                    yeniKonusma -> "KULLANICININ İSTEĞİ: "
+                    else -> "KULLANICININ YENİ İSTEĞİ: "
+                })
+                bas.append(if (komut.metin != null) "\"${komut.metin}\"" else SES).append('\n')
+            } else bas.append("Son eylem: ").append(sonEylem).append(" → ").append(sonuc).append('\n')
             bas.append("Adım ").append(adim).append('/').append(EN_COK_ADIM).append(" · ").append(simdi()).append('\n')
             if (tekrar >= 2) bas.append("UYARI: Aynı eylemi tekrarlıyorsun ve ekran değişmiyor. Başka bir yol dene ya da bitir.\n")
             val parcalar = JSONArray().put(JSONObject().put("text", bas.toString() + AYRAC + ekran.metin))
+            val sesVar = bekleyenSes != null
+            bekleyenSes?.let { parcalar.put(JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav").put("data", Base64.encodeToString(it, Base64.NO_WRAP)))) }
+            bekleyenSes = null
             if (resim != null) parcalar.put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", resim)))
             hafiza.turlar.add(JSONObject().put("role", "user").put("parts", parcalar))
 
@@ -56,17 +69,26 @@ class Ajan(private val s: AsistanServisi) {
             } catch (e: GeminiHata) {
                 hafiza.turlar.removeAt(hafiza.turlar.size - 1)
                 if (!s.iptal) { s.anlat(e.insanca()); s.ses.soyle(e.insanca()) }
-                return
+                return false
             } catch (e: Exception) {
                 hafiza.turlar.removeAt(hafiza.turlar.size - 1)
                 if (!s.iptal) { s.anlat("Bağlantı koptu"); s.ses.soyle("Bağlantı koptu, tekrar dene.") }
-                return
+                return false
             }
-            if (s.iptal) return
+            if (s.iptal) return false
             hafiza.turlar.add(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", cevap))))
             hafiza.sonKullanim = System.currentTimeMillis()
 
             val j = jsonOku(cevap)
+            if (sesVar) {
+                // Sesin yazıya dökülmüşünü geçmişe yaz, sesi geçmişten at (sonraki istekler küçük kalsın).
+                val duyulan = j?.optString("duyulan")?.trim().orEmpty()
+                val tur = hafiza.turlar[hafiza.turlar.size - 2]
+                val ilk = tur.getJSONArray("parts").getJSONObject(0)
+                ilk.put("text", ilk.optString("text").replace(SES, if (duyulan.isNotEmpty()) "\"$duyulan\"" else "(ses anlaşılamadı)"))
+                tur.put("parts", JSONArray().put(ilk))
+                if (duyulan.isNotEmpty() && adim == 1) s.anlat("“$duyulan”")
+            }
             if (j == null) {
                 sonEylem = "?"
                 sonuc = "Cevabın JSON değildi. Sadece şemaya uyan tek bir JSON nesnesi döndür."
@@ -93,21 +115,25 @@ class Ajan(private val s: AsistanServisi) {
 
             sonuc = when (eylem) {
                 "bitir" -> {
-                    val soz = metin.ifEmpty { soyle }.ifEmpty { "Tamam." }
-                    s.anlat(soz)
+                    val soz = metin.ifEmpty { soyle }
                     s.durum(Durum.BOSTA)
-                    s.ses.soyle(soz)
-                    return
+                    // Boş bitiş: söz asistana değildi (devam dinlemesinde) ya da söylenecek bir şey yok
+                    if (soz.isNotBlank()) { s.anlat(soz); s.ses.soyle(soz) }
+                    return soz.isNotBlank()
                 }
                 "sor" -> {
                     val soru = metin.ifEmpty { soyle }.ifEmpty { "Nasıl devam edeyim?" }
                     s.anlat(soru)
                     s.durum(Durum.KONUSUYOR)
                     s.ses.soyle(soru, bekle = true)
-                    if (s.iptal) return
+                    if (s.iptal) return false
                     val c = s.dinle(soru)
-                    if (s.iptal) return
-                    if (c.isNullOrBlank()) "kullanıcı cevap vermedi (onay yok sayılır)" else "kullanıcının cevabı: \"$c\""
+                    if (s.iptal) return false
+                    when {
+                        c == null || c.bos -> "kullanıcı cevap vermedi (onay yok sayılır)"
+                        c.metin != null -> "kullanıcının cevabı: \"${c.metin}\""
+                        else -> { bekleyenSes = c.wav; "kullanıcının sesli cevabı: $SES" }
+                    }
                 }
                 "dokun" -> hedef?.let { eller.dokun(it) } ?: hedefYok(hedefNo)
                 "uzun_bas" -> hedef?.let { eller.uzunBas(it) } ?: hedefYok(hedefNo)
@@ -143,12 +169,13 @@ class Ajan(private val s: AsistanServisi) {
                 }
                 else -> "bilinmeyen eylem \"$eylem\""
             }
-            if (s.iptal) return
+            if (s.iptal) return false
             // Ekranın yerleşmesini bekle (yeni sayfa, açılan uygulama...)
             s.sakinlesmeyiBekle(if (eylem == "uygulama_ac" || eylem == "baglanti_ac") 1200 else 350)
         }
         s.anlat("Çok uzun sürdü, durdum")
         s.ses.soyle("Bu iş çok uzun sürdü, burada duruyorum.")
+        return false
     }
 
     private fun hedefYok(no: Int) = if (no <= 0) "hedef numarası gerekli" else "[$no] numaralı öğe yok; güncel ekran listesine bak"
@@ -197,6 +224,8 @@ class Ajan(private val s: AsistanServisi) {
     companion object {
         const val EN_COK_ADIM = 30
         private const val AYRAC = "EKRAN:\n"
+        /** Ses kaydının yeri; Gemini söyleneni yazıya dökünce yerine o yazılır. */
+        private const val SES = "«SES»"
 
         private fun simdi(): String = SimpleDateFormat("d MMMM yyyy EEEE, HH:mm", Locale("tr", "TR")).format(Date())
 
@@ -241,6 +270,7 @@ class Ajan(private val s: AsistanServisi) {
         val SEMA: JSONObject = JSONObject()
             .put("type", "OBJECT")
             .put("properties", JSONObject()
+                .put("duyulan", tip("STRING", "Bu turda ses kaydı («SES») varsa kullanıcının söylediğinin aynen yazıya dökümü; uyandırma sözünü (asistan) yazma. Ses yoksa boş."))
                 .put("dusunce", tip("STRING", "Çok kısa: ekranda ne görüyorsun, bu adımı neden seçtin (en çok 2 cümle)."))
                 .put("soyle", tip("STRING", "Kullanıcıya şimdi sesli söylenecek kısa cümle. Çoğu adımda boş bırak."))
                 .put("eylem", JSONObject().put("type", "STRING").put("enum", JSONArray(EYLEMLER)))
@@ -252,12 +282,14 @@ class Ajan(private val s: AsistanServisi) {
                 .put("saniye", tip("NUMBER", "bekle ve zamanlayici için saniye"))
                 .put("etiket", tip("STRING", "alarm adı (isteğe bağlı)")))
             .put("required", JSONArray(listOf("dusunce", "eylem")))
-            .put("propertyOrdering", JSONArray(listOf("dusunce", "soyle", "eylem", "hedef", "metin", "yon", "x", "y", "x2", "y2", "saniye", "etiket")))
+            .put("propertyOrdering", JSONArray(listOf("duyulan", "dusunce", "soyle", "eylem", "hedef", "metin", "yon", "x", "y", "x2", "y2", "saniye", "etiket")))
 
         val SISTEM = """
 Sen "Sesli Asistan"sın: bir Android telefonda çalışan, Türkçe konuşan sesli asistan. Kullanıcı sana sesle bir şey söyler; sen telefonun ekranını okur, senin yerine dokunarak, yazarak, kaydırarak işi yaparsın. Bazen sadece soru sorar, o zaman cevaplarsın.
 
 HER ADIMDA şemaya uyan TEK bir JSON nesnesi döndür ve TEK bir eylem seç. Eylemi yaptıktan sonra sana yeni ekran gelir.
+
+SES: Kullanıcının sözü çoğu zaman ses kaydı olarak gelir; metinde «SES» yazar ve kayıt ektedir. O turda önce duyulan alanına söyleneni aynen Türkçe yaz (baştaki uyandırma sözünü, ör. "asistan", yazma), sonra ona göre davran. Ses anlaşılmıyorsa ya da sadece gürültüyse bitir ile kısaca "Anlayamadım, tekrar söyler misin?" de. Kullanıcı Türkçe dışında bir dilde konuşursa yine Türkçe cevap ver.
 
 EKRAN: Her adımda pencerelerin numaralı öğe listesi gelir: [n] tür "yazı" ... @x,y. Koordinatlar 0-1000 arasıdır (x soldan sağa, y yukarıdan aşağı). Ekran görüntüsü de varsa aynı koordinatları kullanır. Ekranın kenarındaki yuvarlak mikrofon balonu ve yanındaki yazı kutusu sensin; onlara dokunma.
 

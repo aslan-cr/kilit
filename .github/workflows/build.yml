@@ -47,6 +47,8 @@ jobs:
           done
       - name: Kamera modelini uygulamaya göm (gozkirpma, internetsiz çalışsın)
         run: sh gozkirpma/tools/fetch-mediapipe.sh || echo "UYARI - kamera modeli indirilemedi, uygulama internetten yuklemeyi deneyecek"
+      - name: Ses modelini uygulamaya göm (asistan, "Asistan" uyandırma sözü internetsiz çalışsın)
+        run: sh asistan/tools/fetch-vosk.sh || echo "UYARI - ses modeli indirilemedi, Sesli Asistan'da surekli dinleme calismayacak"
       - name: APK derle
         run: gradle assembleDebug
       - name: Play paketi (.aab, imzasiz)

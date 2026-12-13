@@ -61,6 +61,14 @@ class Ses(c: Context) : TextToSpeech.OnInitListener {
         if (bekle) kilit.await(minOf(60_000L, 4000L + t.length * 120L), TimeUnit.MILLISECONDS)
     }
 
+    /** Sıradaki bütün cümleler okunana kadar bekler (ana iş parçacığında kullanma). */
+    fun bitmesiniBekle(enCok: Long = 60_000) {
+        val bas = System.currentTimeMillis()
+        Thread.sleep(150)
+        while (System.currentTimeMillis() - bas < enCok && (bekleyenler.isNotEmpty() || (hazir && tts.isSpeaking))) Thread.sleep(100)
+        Thread.sleep(250) // hoparlörün yankısı sönsün
+    }
+
     fun sus() {
         try { tts.stop() } catch (_: Exception) { }
         bekleyenler.values.forEach { it.countDown() }

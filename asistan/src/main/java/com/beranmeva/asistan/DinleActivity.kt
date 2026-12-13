@@ -3,7 +3,6 @@ package com.beranmeva.asistan
 import android.Manifest
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -15,9 +14,6 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -29,8 +25,9 @@ import android.widget.TextView
 import java.lang.ref.WeakReference
 
 /**
- * Dinleme paneli. O anki uygulamanın üstünde altta açılır, söyleneni yazıya çevirip
- * servise verir ve kapanır. Mikrofonu bu ekran açıkken kullanırız (Android arka planda izin vermez).
+ * Dinleme paneli (sürekli dinleme kapalıyken). O anki uygulamanın üstünde altta açılır,
+ * mikrofonu uygulamanın kendisi dinler (Android'in ses tanıma servisi kullanılmaz);
+ * söylenenin ses kaydını servise verip kapanır. Kayıt Gemini'ye ses olarak gider.
  */
 class DinleActivity : Activity() {
 
@@ -41,19 +38,21 @@ class DinleActivity : Activity() {
 
         /** Servis durdurulunca açık paneli kapatır. */
         fun kapat() {
-            Handler(Looper.getMainLooper()).post { acik?.get()?.let { it.teslim(null) } }
+            Handler(Looper.getMainLooper()).post { acik?.get()?.teslim(null) }
         }
     }
 
     private var istek = 0
-    private var teslimEdildi = false
+    @Volatile private var teslimEdildi = false
     private var izinBekleniyor = false
-    private var tanima: SpeechRecognizer? = null
+    @Volatile private var kayitVar = false
+    @Volatile private var erkenBitir = false
+    @Volatile private var klavyeModu = false
+    @Volatile private var konusmaBasladi = false
     private val h = Handler(Looper.getMainLooper())
     private val zamanAsimi = Runnable { teslim(null) }
 
     private lateinit var durumYazi: TextView
-    private lateinit var duyulan: TextView
     private lateinit var halka: Halka
     private lateinit var klavyeKutu: LinearLayout
     private lateinit var giris: EditText
@@ -65,6 +64,10 @@ class DinleActivity : Activity() {
         istek = intent.getIntExtra(ISTEK, 0)
         acik = WeakReference(this)
         AsistanServisi.ornek?.dinlemeAcik = true
+
+        // Sürekli dinleme açık ama kapanmışsa (ör. telefon yeniden başladı) uygulama öndeyken yeniden başlat.
+        if (Ayarlar(this).surekli && KulakServisi.ornek == null &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) KulakServisi.baslat(this)
 
         val kok = FrameLayout(this)
         kok.setBackgroundColor(0x55000000)
@@ -79,8 +82,7 @@ class DinleActivity : Activity() {
         bg.cornerRadii = floatArrayOf(dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), 0f, 0f, 0f, 0f)
         kart.background = bg
         kart.setPadding(dp(22), dp(20), dp(22), dp(26))
-        val klp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
-        kok.addView(kart, klp)
+        kok.addView(kart, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
         val soru = intent.getStringExtra(SORU)
         if (!soru.isNullOrBlank()) {
@@ -95,24 +97,18 @@ class DinleActivity : Activity() {
         }
 
         halka = Halka(this)
-        halka.setOnClickListener { if (!teslimEdildi) basla() }
-        kart.addView(halka, LinearLayout.LayoutParams(dp(96), dp(96)))
+        // Konuşurken dokun: "bitti, gönder". Duyamadıysa dokun: yeniden dinle.
+        halka.setOnClickListener { if (kayitVar) erkenBitir = true else if (!teslimEdildi) basla() }
+        kart.addView(halka, LinearLayout.LayoutParams(dp(104), dp(104)))
 
         durumYazi = TextView(this)
-        durumYazi.textSize = 15f
-        durumYazi.setTextColor(0xFF6B7280.toInt())
+        durumYazi.textSize = 16f
+        durumYazi.setTextColor(0xFF374151.toInt())
         durumYazi.gravity = Gravity.CENTER
-        durumYazi.setPadding(0, dp(8), 0, 0)
+        durumYazi.setPadding(0, dp(10), 0, dp(4))
         kart.addView(durumYazi)
 
-        duyulan = TextView(this)
-        duyulan.textSize = 21f
-        duyulan.setTextColor(0xFF111827.toInt())
-        duyulan.gravity = Gravity.CENTER
-        duyulan.setPadding(0, dp(6), 0, dp(6))
-        kart.addView(duyulan)
-
-        // Klavyeyle yazma (gürültülü ortam ya da ses tanıma yoksa)
+        // Klavyeyle yazma (gürültülü ortam ya da mikrofon yoksa)
         klavyeKutu = LinearLayout(this)
         klavyeKutu.orientation = LinearLayout.HORIZONTAL
         klavyeKutu.visibility = View.GONE
@@ -130,8 +126,7 @@ class DinleActivity : Activity() {
         sira.gravity = Gravity.CENTER
         sira.setPadding(0, dp(12), 0, 0)
         sira.addView(dugme("Klavye", false) { klavyeyeGec() })
-        val ara = View(this)
-        sira.addView(ara, LinearLayout.LayoutParams(dp(12), 1))
+        sira.addView(View(this), LinearLayout.LayoutParams(dp(12), 1))
         sira.addView(dugme("Vazgeç", false) { teslim(null) })
         kart.addView(sira)
 
@@ -157,70 +152,54 @@ class DinleActivity : Activity() {
     }
 
     private fun basla() {
+        if (kayitVar || teslimEdildi) return
         h.removeCallbacks(zamanAsimi)
-        h.postDelayed(zamanAsimi, 90_000)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             izinBekleniyor = true
             durumYazi.text = "Mikrofon izni gerekiyor"
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 5)
             return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            durumYazi.text = "Bu telefonda ses tanıma yok (Google uygulaması gerekli). Yazarak söyleyebilirsin."
-            klavyeyeGec()
-            return
-        }
-        tanima?.destroy()
-        val r = SpeechRecognizer.createSpeechRecognizer(this)
-        tanima = r
-        r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: Bundle?) { durumYazi.text = "Dinliyorum…"; halka.dinliyor = true }
-            override fun onBeginningOfSpeech() { }
-            override fun onRmsChanged(v: Float) { halka.seviye = ((v + 2f) / 12f).coerceIn(0f, 1f) }
-            override fun onBufferReceived(b: ByteArray?) { }
-            override fun onEndOfSpeech() { durumYazi.text = "Anlıyorum…"; halka.dinliyor = false }
-            override fun onPartialResults(b: Bundle?) {
-                val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!t.isNullOrBlank()) duyulan.text = t
+        klavyeModu = false
+        erkenBitir = false
+        konusmaBasladi = false
+        kayitVar = true
+        durumYazi.text = "Dinliyorum… konuş"
+        halka.dinliyor = true
+        Thread {
+            val mik = Mikrofon()
+            if (!mik.ac()) {
+                kayitVar = false
+                h.post { durumYazi.text = "Mikrofon açılamadı. Yazarak söyleyebilirsin."; klavyeyeGec() }
+                return@Thread
             }
-            override fun onResults(b: Bundle?) {
-                val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (t.isNullOrBlank()) { duyamadim(); return }
-                duyulan.text = t
-                h.postDelayed({ teslim(t) }, 250)
-            }
-            override fun onError(kod: Int) {
+            val pcm = try {
+                Cumle.yakala({ mik.oku(it) }, Vad(), 8000, { teslimEdildi || klavyeModu }, { erkenBitir },
+                    { s, basladi ->
+                        h.post {
+                            halka.seviye = s
+                            if (basladi && !konusmaBasladi) { konusmaBasladi = true; durumYazi.text = "Dinliyorum… (bitince sus ya da halkaya dokun)" }
+                        }
+                    })
+            } finally { mik.kapat() }
+            kayitVar = false
+            h.post {
                 halka.dinliyor = false
-                when (kod) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> duyamadim()
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { durumYazi.text = "Mikrofon izni yok"; klavyeyeGec() }
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> { durumYazi.text = "Ses tanıma için internet gerekli"; klavyeyeGec() }
-                    else -> { durumYazi.text = "Ses tanınamadı (kod $kod). Tekrar dokun ya da yaz."; }
-                }
+                if (teslimEdildi || klavyeModu) return@post
+                if (pcm == null) duyamadim()
+                else { durumYazi.text = "Tamam"; teslim(Soz(wav = Wav.yap(pcm))) }
             }
-            override fun onEvent(t: Int, b: Bundle?) { }
-        })
-        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-        i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
-        durumYazi.text = "Hazırlanıyor…"
-        duyulan.text = ""
-        r.startListening(i)
+        }.start()
     }
 
     private fun duyamadim() {
         durumYazi.text = "Duyamadım. Tekrar denemek için mikrofona dokun."
-        halka.dinliyor = false
         h.removeCallbacks(zamanAsimi)
         h.postDelayed(zamanAsimi, 8000)
     }
 
     private fun klavyeyeGec() {
-        tanima?.cancel()
+        klavyeModu = true
         halka.dinliyor = false
         h.removeCallbacks(zamanAsimi)
         klavyeKutu.visibility = View.VISIBLE
@@ -230,7 +209,7 @@ class DinleActivity : Activity() {
 
     private fun yaziyiGonder() {
         val t = giris.text.toString().trim()
-        if (t.isNotEmpty()) teslim(t)
+        if (t.isNotEmpty()) teslim(Soz(metin = t))
     }
 
     override fun onRequestPermissionsResult(kod: Int, izinler: Array<out String>, sonuc: IntArray) {
@@ -241,13 +220,13 @@ class DinleActivity : Activity() {
     }
 
     /** Sonucu servise bir kez verir ve kapanır. */
-    fun teslim(metin: String?) {
+    fun teslim(soz: Soz?) {
         if (teslimEdildi) return
         teslimEdildi = true
         h.removeCallbacksAndMessages(null)
-        try { tanima?.cancel() } catch (_: Exception) { }
-        AsistanServisi.ornek?.duyuldu(istek, metin)
+        AsistanServisi.ornek?.duyuldu(istek, soz)
         finish()
+        @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
     }
 
@@ -259,8 +238,6 @@ class DinleActivity : Activity() {
 
     override fun onDestroy() {
         teslim(null)
-        tanima?.destroy()
-        tanima = null
         if (acik?.get() === this) acik = null
         AsistanServisi.ornek?.dinlemeAcik = false
         super.onDestroy()
@@ -269,7 +246,7 @@ class DinleActivity : Activity() {
     /** Mikrofon halkası: ses yükseldikçe büyür. */
     private class Halka(c: Context) : View(c) {
         var seviye = 0f
-            set(v) { field = field * 0.6f + v * 0.4f; invalidate() }
+            set(v) { field = field * 0.5f + v * 0.5f; invalidate() }
         var dinliyor = false
             set(v) { field = v; invalidate() }
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -281,11 +258,10 @@ class DinleActivity : Activity() {
             p.style = Paint.Style.FILL
             if (dinliyor) {
                 p.color = 0x33EF4444
-                c.drawCircle(cx, cy, r * (0.70f + 0.30f * seviye), p)
+                c.drawCircle(cx, cy, r * (0.66f + 0.34f * seviye), p)
             }
             p.color = if (dinliyor) 0xFFEF4444.toInt() else 0xFF6366F1.toInt()
-            c.drawCircle(cx, cy, r * 0.62f, p)
-            // mikrofon
+            c.drawCircle(cx, cy, r * 0.60f, p)
             p.color = Color.WHITE
             val mw = r * 0.22f
             val mh = r * 0.46f

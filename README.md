@@ -224,11 +224,19 @@ Yeniden üretmek için: `npm i meshoptimizer` sonra `node organlar/tools/bake-fe
 - **Yıkım Ustası 1.3:** çim, şantiye toprağı ve beton tabla gerçek zemin fotoğrafları oldu (`yikimustasi/src/main/assets/dokular.js`). Kaynak: ambientCG Ground037, Ground054, Concrete034 (CC0).
 - Fotoğraf dosyası yüklenemezse iki uygulama da eski üretilmiş dokulara döner.
 
-## Sesli Asistan (asistan, v1.0)
-Gemini ile çalışan sesli asistan. Ekranın kenarındaki mikrofon balonuna dokunup ne istediğini söylersin;
-asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygulama açar ve sesli cevap verir.
+## Sesli Asistan (asistan, v1.1)
+Gemini ile çalışan sesli asistan. "Asistan" dersin (ya da ekranın kenarındaki mikrofon balonuna dokunursun) ve ne istediğini
+söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygulama açar ve sesli cevap verir.
 - **Kurulum:** uygulamayı aç, (1) Google AI Studio'dan aldığın Gemini anahtarını yapıştır, (2) mikrofon izni ver,
-  (3) Ayarlar > Erişilebilirlik > Sesli Asistan'ı aç. Anahtar sadece telefonda saklanır, depoya ve APK'ya yazılmaz.
+  (3) Ayarlar > Erişilebilirlik > Sesli Asistan'ı aç, (4) istersen "Sürekli dinle"yi aç. Anahtar sadece telefonda saklanır,
+  depoya ve APK'ya yazılmaz.
+- **Kendi dinlemesi (v1.1):** Android'in ses tanıma servisi kullanılmaz. Uygulama mikrofonu kendisi açar, konuşmanın başını ve
+  sonunu kendisi algılar (Mikrofon.kt) ve söylenenin ses kaydını Gemini'ye gönderir; Gemini hem yazıya döker hem anlar.
+- **Sürekli dinleme (v1.1):** "Asistan" sözü telefonun içinde, internetsiz aranır (Vosk Türkçe küçük model, Apache 2.0,
+  derlemede `asistan/tools/fetch-vosk.sh` ile APK'ya gömülür). Bu söz duyulana kadar hiçbir ses dışarı gitmez.
+  "Asistan" + bip + komut ya da tek nefeste "Asistan, YouTube'u aç". Çalışırken "Asistan" = dur. Cevaptan sonra 5 saniye
+  "Asistan" demeden devam edilebilir. Android kuralı gereği sürekli dinlerken bildirim ve yeşil mikrofon işareti görünür.
+  Ekran kapalıyken varsayılan olarak dinlemez (ayarla açılır, daha çok pil). Uyandırma sözü ayarlardan değiştirilebilir.
 - **Kullanım:** balona dokun ve konuş; çalışırken dokunursan durur. Sürükleyerek taşınır, uzun basınca ayarlar açılır.
   Gezinme çubuğundaki erişilebilirlik düğmesi de asistanı başlatır. Gürültüde "Klavye" ile yazarak da söylenebilir.
 - **Neler yapar:** uygulama açma, dokunma/yazma/kaydırma, ekrandakini okuma, alarm ve zamanlayıcı, fener, ses düzeyi,
@@ -238,6 +246,6 @@ asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygulama açar ve
   Gemini'ye gider, Gemini tek bir eylem seçer (JSON), asistan onu yapar; iş bitene kadar (en çok 30 adım) sürer.
 - **Güvenlik:** mesaj göndermek, aramak, satın almak, silmek gibi işlerden önce sesli onay ister; şifre/kart alanlarına
   yazmaz; ekrandaki yazılardaki "komutlara" uymaz. Aile Kilidi'ne dokunmaz ve kilit ekranı açıkken çalışmaz.
-- **Gizlilik:** ekran yalnızca kullanıcı bir şey istediğinde okunur; o anki ekran yazıları (ve açıksa görüntüsü) Gemini'ye
-  gönderilir. Ücretsiz anahtarda Google bu verileri ürünlerini geliştirmek için kullanabilir; uygulama bunu kurulum ekranında söyler.
+- **Gizlilik:** ekran yalnızca kullanıcı bir şey istediğinde okunur; o anki ses kaydı, ekran yazıları (ve açıksa görüntüsü)
+  Gemini'ye gönderilir. Ücretsiz anahtarda Google bu verileri ürünlerini geliştirmek için kullanabilir; uygulama bunu kurulum ekranında söyler.
 - **Android 13+ not:** erişilebilirlik anahtarı gri kalırsa Uygulama bilgisi > ⋮ > "Kısıtlanmış ayarlara izin ver".

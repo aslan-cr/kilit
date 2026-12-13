@@ -42,6 +42,11 @@ class MainActivity : Activity() {
     private lateinit var erisimDugme: TextView
     private lateinit var modelYazi: TextView
     private lateinit var konusDugme: TextView
+    private lateinit var surekliAnahtar: Switch
+    private lateinit var kulakDurum: TextView
+    private val kulakYenile = object : Runnable {
+        override fun run() { kulakDurumunuYaz(); ui.postDelayed(this, 1500) }
+    }
 
     private val MOR = 0xFF4F46E5.toInt()
     private val YESIL = 0xFF15803D.toInt()
@@ -180,7 +185,7 @@ class MainActivity : Activity() {
 
         // 2. Mikrofon
         val k2 = kart("2. Mikrofon izni")
-        k2.addView(yazi("Söylediklerini duyabilmek için."))
+        k2.addView(yazi("Söylediklerini duyabilmek için. Uygulama mikrofonu kendisi dinler; Android'in ses tanıma servisi kullanılmaz."))
         mikDurum = yazi("")
         k2.addView(mikDurum)
         mikDugme = dugme("Mikrofon izni ver", MOR) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3) }
@@ -211,6 +216,36 @@ class MainActivity : Activity() {
         k4.addView(dugme("Model seç", MOR, dolu = false) { modelSec() })
         icerik.addView(k4)
 
+        // Sürekli dinleme
+        val kS = kart("Sürekli dinleme (“Asistan” de)")
+        kS.addView(yazi("Açınca balona dokunmana gerek kalmaz: “Asistan” de, bip sesinden sonra ne istediğini söyle. " +
+            "Ya da tek nefeste: “Asistan, YouTube'u aç”. Asistan çalışırken “Asistan” dersen durur. Cevaptan sonra birkaç saniye " +
+            "“Asistan” demeden devam edebilirsin (“peki ya yarın?”)."))
+        kS.addView(yazi("Ses, uygulamanın kendi mikrofonuyla dinlenir ve “Asistan” sözü telefonun içinde, internetsiz aranır; " +
+            "bu söz duyulana kadar hiçbir ses dışarı gitmez. Android, sürekli dinleyen her uygulama için bildirim ve ekranın " +
+            "köşesinde yeşil mikrofon işareti gösterir; bu kapatılamaz.", 13f, GRI))
+        surekliAnahtar = anahtarSatiri("Sürekli dinle", ayar.surekli) { surekliDegisti(it) }
+        kS.addView(surekliAnahtar)
+        kS.addView(anahtarSatiri("Ekran kapalıyken de dinle (daha çok pil harcar)", ayar.ekranKapaliyken) {
+            ayar.ekranKapaliyken = it
+            if (ayar.surekli) { KulakServisi.durdur(this); ui.postDelayed({ KulakServisi.baslat(this) }, 400) }
+        })
+        val sozGiris = EditText(this)
+        sozGiris.hint = "Uyandırma sözü"
+        sozGiris.setSingleLine()
+        sozGiris.setText(ayar.uyandirmaSozu)
+        sozGiris.layoutParams = lp(8)
+        kS.addView(sozGiris)
+        kS.addView(dugme("Uyandırma sözünü kaydet", MOR, dolu = false) {
+            ayar.uyandirmaSozu = sozGiris.text.toString()
+            sozGiris.setText(ayar.uyandirmaSozu)
+            if (ayar.surekli) { KulakServisi.durdur(this); ui.postDelayed({ KulakServisi.baslat(this) }, 400) }
+            toast("Uyandırma sözü: “${ayar.uyandirmaSozu}”")
+        })
+        kulakDurum = yazi("", 14f, GRI)
+        kS.addView(kulakDurum)
+        icerik.addView(kS)
+
         // Örnekler
         val k5 = kart("Neler söyleyebilirsin?")
         k5.addView(yazi(listOf(
@@ -229,8 +264,9 @@ class MainActivity : Activity() {
         // Gizlilik
         val k6 = kart("Gizlilik ve güvenlik")
         k6.addView(yazi(
-            "• Asistan sadece sen balona dokunup bir şey istediğinde çalışır; arka planda ekranı okumaz.\n" +
-                "• Çalışırken söylediğin cümle, ekrandaki yazılar ve (açıksa) ekran görüntüsü Google Gemini'ye gönderilir. Şifre alanlarının içeriği gönderilmez.\n" +
+            "• Asistan sadece sen balona dokunduğunda ya da (sürekli dinlemede) “Asistan” dediğinde çalışır; arka planda ekranı okumaz.\n" +
+                "• Dinleme Android'in ses tanıma servisiyle değil, uygulamanın kendi mikrofonuyla yapılır. Sürekli dinlemede sesler telefonun içinde incelenir, “Asistan” duyulmadan dışarı gitmez.\n" +
+                "• Çalışırken söylediğin cümlenin ses kaydı, ekrandaki yazılar ve (açıksa) ekran görüntüsü Google Gemini'ye gönderilir. Şifre alanlarının içeriği gönderilmez.\n" +
                 "• Ücretsiz Gemini anahtarında Google gönderilenleri ürünlerini geliştirmek için kullanabilir. Banka, özel mesaj gibi ekranlarda asistanı kullanmaman daha iyi.\n" +
                 "• Mesaj göndermek, aramak, satın almak, silmek gibi işlerden önce sana sorar.\n" +
                 "• Aile Kilidi'ne dokunmaz; kilit ekranı açıkken çalışmaz."))
@@ -242,6 +278,44 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         yenile()
+        ui.post(kulakYenile)
+    }
+
+    override fun onPause() {
+        ui.removeCallbacks(kulakYenile)
+        super.onPause()
+    }
+
+    private fun surekliDegisti(acik: Boolean) {
+        if (!acik) {
+            ayar.surekli = false
+            KulakServisi.durdur(this)
+            kulakDurumunuYaz()
+            return
+        }
+        if (!Uyandirici.modelVar(this)) {
+            toast("Bu sürümde ses modeli yok, sürekli dinleme çalışamaz.")
+            surekliAnahtar.isChecked = false
+            return
+        }
+        ayar.surekli = true
+        val gerekli = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) gerekli.add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) gerekli.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (gerekli.isNotEmpty()) requestPermissions(gerekli.toTypedArray(), 4)
+        else KulakServisi.baslat(this)
+        if (!servisAcik()) toast("Ekran kontrolünü de aç (3. adım); asistan onunla çalışır.")
+        kulakDurumunuYaz()
+    }
+
+    private fun kulakDurumunuYaz() {
+        val k = KulakServisi.ornek
+        when {
+            !Uyandirici.modelVar(this) -> { kulakDurum.text = "Bu sürümde ses modeli yok; sürekli dinleme kullanılamaz."; kulakDurum.setTextColor(TURUNCU) }
+            k != null -> { kulakDurum.text = "✓ " + k.durumYazisi; kulakDurum.setTextColor(YESIL) }
+            ayar.surekli -> { kulakDurum.text = "Açılıyor…"; kulakDurum.setTextColor(GRI) }
+            else -> { kulakDurum.text = "Kapalı"; kulakDurum.setTextColor(GRI) }
+        }
     }
 
     private fun yenile() {
@@ -344,6 +418,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(kod: Int, izinler: Array<out String>, sonuc: IntArray) {
         super.onRequestPermissionsResult(kod, izinler, sonuc)
+        if (kod == 4) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) KulakServisi.baslat(this)
+            else { ayar.surekli = false; surekliAnahtar.isChecked = false; toast("Mikrofon izni olmadan sürekli dinleme olmaz.") }
+        }
         yenile()
     }
 }

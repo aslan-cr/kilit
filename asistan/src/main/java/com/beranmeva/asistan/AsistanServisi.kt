@@ -56,7 +56,7 @@ class AsistanServisi : AccessibilityService() {
     private var hafiza = Ajan.Hafiza()
 
     // Dinleme isteği: DinleActivity sonucu buraya bırakır.
-    private class Cevap(val metin: String?)
+    private class Cevap(val soz: Soz?)
     @Volatile private var bekleyenIstek = 0
     @Volatile private var bekleyenKuyruk: ArrayBlockingQueue<Cevap>? = null
     private var istekSayaci = 0
@@ -83,6 +83,8 @@ class AsistanServisi : AccessibilityService() {
             durum(mevcutDurum)
         }
         balonuGuncelle()
+        // Sürekli dinleme açıksa (ör. telefon yeniden başladı) dinlemeyi geri aç.
+        if (ayar.surekli) ana.postDelayed({ kulagiAc() }, 1500)
         // Gezinme çubuğundaki erişilebilirlik düğmesi / kısayol da asistanı başlatsın.
         if (Build.VERSION.SDK_INT >= 26) {
             val cb = object : AccessibilityButtonController.AccessibilityButtonCallback() {
@@ -123,9 +125,31 @@ class AsistanServisi : AccessibilityService() {
 
     // ---------------- Başlat / durdur ----------------
 
+    val calisiyorMu: Boolean get() = calisiyor
+    val konusuyorMu: Boolean get() = konusmaVar
+
     /** Balona ya da "Konuş" düğmesine dokunulunca. Çalışıyorsa durdurur. */
     fun tetikle() {
-        if (calisiyor) { durdur(); return }
+        if (calisiyor) durdur() else baslat(null)
+    }
+
+    /** Sürekli dinleme "Asistan" sözünü ve ardından gelen komutu duydu. */
+    fun sesliKomut(soz: Soz) {
+        ana.post { if (calisiyor) durdur() else baslat(soz) }
+    }
+
+    /** Sürekli dinleme açık ama servis çalışmıyorsa, görünmez ekran üzerinden açar (Android mikrofon kuralı). */
+    fun kulagiAc() {
+        if (!ayar.surekli || KulakServisi.ornek != null) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        try {
+            startActivity(Intent(this, BaslatActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+        } catch (_: Exception) { }
+    }
+
+    private fun baslat(hazir: Soz?) {
+        if (calisiyor) return
         if (ayar.anahtar.isEmpty()) {
             ses.soyle("Önce Sesli Asistan uygulamasını açıp Gemini anahtarını gir.")
             ayarlariAc()
@@ -134,18 +158,29 @@ class AsistanServisi : AccessibilityService() {
         calisiyor = true
         iptal = false
         ses.sus()
+        ana.removeCallbacks(yaziGizle)
         Thread {
             try {
-                val komut = dinle(null)
-                if (!iptal) {
-                    if (komut.isNullOrBlank()) {
-                        anlat("Bir şey duyamadım")
-                    } else {
-                        anlat("“$komut”")
-                        val simdi = System.currentTimeMillis()
-                        if (simdi - hafiza.sonKullanim > DEVAM_SURESI || hafiza.turlar.size > 60) hafiza = Ajan.Hafiza()
-                        Ajan(this).calis(komut, hafiza)
-                    }
+                var soz: Soz? = hazir ?: dinle(null)
+                if (soz == null || soz.bos) {
+                    if (!iptal) anlat("Bir şey duyamadım")
+                    soz = null
+                }
+                var devam = 0
+                while (soz != null && !iptal) {
+                    if (soz.metin != null) anlat("“${soz.metin}”") else if (!soz.takip) anlat("Anlamaya çalışıyorum…")
+                    val simdi = System.currentTimeMillis()
+                    if (simdi - hafiza.sonKullanim > DEVAM_SURESI || hafiza.turlar.size > 60) hafiza = Ajan.Hafiza()
+                    val cevapVerdi = Ajan(this).calis(soz, hafiza)
+                    // Sürekli dinlemede sesli bir cevaptan sonra kısa bir süre "Asistan" demeden devam edilebilir
+                    // (en çok 5 kez üst üste; söz asistana değilse ya da sessiz biterse dinleme kapanır).
+                    val kulak = KulakServisi.ornek ?: break
+                    if (iptal || !cevapVerdi || ++devam > 5) break
+                    ses.bitmesiniBekle()
+                    if (iptal) break
+                    durum(Durum.DINLIYOR)
+                    val pcm = kulak.dinle(5000, bipli = false)
+                    soz = if (pcm == null || iptal) null else Soz(wav = Wav.yap(pcm), takip = true)
                 }
             } catch (e: Exception) {
                 if (!iptal) { anlat("Bir hata oldu"); ses.soyle("Bir hata oldu, tekrar dener misin?") }
@@ -162,6 +197,7 @@ class AsistanServisi : AccessibilityService() {
         ses.sus()
         try { gemini.kes() } catch (_: Exception) { }
         bekleyenKuyruk?.offer(Cevap(null))
+        KulakServisi.ornek?.dinlemeyiIptal()
         DinleActivity.kapat()
         anlat("Durdurdum")
         durum(Durum.BOSTA)
@@ -174,16 +210,22 @@ class AsistanServisi : AccessibilityService() {
     }
 
     /**
-     * Dinleme panelini açar, kullanıcının söylediğini döndürür (vazgeçerse null).
-     * Ana iş parçacığında çağrılmamalı.
+     * Kullanıcıyı dinler, söylediğini (ses kaydı ya da yazı) döndürür; vazgeçerse null.
+     * Sürekli dinleme açıksa onun mikrofonu kullanılır (bip sesinden sonra konuş),
+     * değilse o an açık uygulamanın üstünde dinleme paneli açılır. Ana iş parçacığında çağrılmamalı.
      */
-    fun dinle(soru: String?): String? {
+    fun dinle(soru: String?): Soz? {
+        durum(Durum.DINLIYOR)
+        KulakServisi.ornek?.let { k ->
+            anlat(soru ?: "Dinliyorum…")
+            val pcm = k.dinle(8000, bipli = true) ?: return null
+            return Soz(wav = Wav.yap(pcm))
+        }
         val kuyruk = ArrayBlockingQueue<Cevap>(1)
         val id: Int
         synchronized(this) { id = ++istekSayaci }
         bekleyenIstek = id
         bekleyenKuyruk = kuyruk
-        durum(Durum.DINLIYOR)
         ana.post {
             try {
                 startActivity(Intent(this, DinleActivity::class.java)
@@ -199,12 +241,12 @@ class AsistanServisi : AccessibilityService() {
         val bas = SystemClock.uptimeMillis()
         while (dinlemeAcik && SystemClock.uptimeMillis() - bas < 2000) Thread.sleep(50)
         Thread.sleep(250)
-        return c?.metin?.trim()
+        return c?.soz?.takeIf { !it.bos }
     }
 
     /** DinleActivity sonucu bildirir. */
-    fun duyuldu(istek: Int, metin: String?) {
-        if (istek == bekleyenIstek) bekleyenKuyruk?.offer(Cevap(metin))
+    fun duyuldu(istek: Int, soz: Soz?) {
+        if (istek == bekleyenIstek) bekleyenKuyruk?.offer(Cevap(soz))
     }
 
     /** Ekranda olaylar kesilene kadar bekler (en az enAz, en çok 3 sn). */

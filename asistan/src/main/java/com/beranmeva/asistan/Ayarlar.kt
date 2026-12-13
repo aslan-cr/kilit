@@ -30,6 +30,20 @@ class Ayarlar(c: Context) {
         get() = p.getBoolean("balon", true)
         set(v) = p.edit().putBoolean("balon", v).apply()
 
+    /** Sürekli dinleme: "Asistan" deyince uyanır. */
+    var surekli: Boolean
+        get() = p.getBoolean("surekli", false)
+        set(v) = p.edit().putBoolean("surekli", v).apply()
+
+    var uyandirmaSozu: String
+        get() = (p.getString("uyandirmaSozu", "") ?: "").ifBlank { "asistan" }
+        set(v) = p.edit().putString("uyandirmaSozu", v.trim().lowercase(java.util.Locale("tr", "TR"))).apply()
+
+    /** Ekran kapalıyken de dinlesin mi (daha çok pil). */
+    var ekranKapaliyken: Boolean
+        get() = p.getBoolean("ekranKapaliyken", false)
+        set(v) = p.edit().putBoolean("ekranKapaliyken", v).apply()
+
     var balonX: Int
         get() = p.getInt("balonX", -1)
         set(v) = p.edit().putInt("balonX", v).apply()
