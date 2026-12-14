@@ -284,7 +284,7 @@ söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygul
   Gemini'ye gönderilir. Ücretsiz anahtarda Google bu verileri ürünlerini geliştirmek için kullanabilir; uygulama bunu kurulum ekranında söyler.
 - **Android 13+ not:** erişilebilirlik anahtarı gri kalırsa Uygulama bilgisi > ⋮ > "Kısıtlanmış ayarlara izin ver".
 
-## Geri Sayım (gerisayim, v1.0)
+## Geri Sayım (gerisayim, v1.1)
 Siyah zeminde neon ışıklar ve buzlu cam kartlarla geri sayım uygulaması (WebView, sayfa `gerisayim/src/main/assets/index.html`,
 internetsiz çalışır).
 - **Hazır gelen iki sayaç:** "18. yaş günü" (17 Ekim 2014 doğumlu, hedef 17 Ekim 2032 00:00; kartta şu anki yaş da yazar) ve
@@ -300,4 +300,9 @@ internetsiz çalışır).
   20/10/7/5/3/2/1 gün, 10.000 saatin katları, 500.000 dakikanın katları, 10 milyon saniyenin katları, "tam N yıl / 6-3-1 ay
   kaldı", son saat ve dakika, son 10 saniyede ekranda dev sayı ve sıfırda büyük final. Uygulama kapalıyken geçilen eşik
   (3 gün içinde) açılışta kutlanır. Kartın altında sıradaki kutlama ve ne zaman olacağı yazar; dokununca önizlemesi açılır.
+- **Tam ekran (v1.1):** kartın köşe düğmesine ya da rakamlara dokununca o geri sayım bütün ekranı kaplar. Dikeyde tarih
+  kısmı üstte, saat kısmı altta; telefon yan çevrilince yedi pencere tek sırada dev rakamlarla görünür. Sağa/sola kaydırarak
+  (ya da oklarla) diğer geri sayıma geçilir, alttaki noktalar hangisinde olunduğunu gösterir. Birkaç saniye dokunulmazsa
+  düğmeler kaybolur, dokununca geri gelir. Geri tuşu ya da köşedeki düğme tam ekrandan çıkarır. Uygulama tam ekrandayken
+  kapatılırsa yine aynı geri sayımın tam ekranında açılır.
 - Yazı tipi Chakra Petch (SIL OFL 1.1, `assets/fonts/OFL.txt`). Ekran açık kalır, geri tuşu önce açık pencereyi kapatır.
