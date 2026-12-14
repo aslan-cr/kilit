@@ -283,3 +283,21 @@ söylersin; asistan ekranı okur, senin yerine dokunur, yazar, kaydırır, uygul
 - **Gizlilik:** ekran yalnızca kullanıcı bir şey istediğinde okunur; o anki ses kaydı, ekran yazıları (ve açıksa görüntüsü)
   Gemini'ye gönderilir. Ücretsiz anahtarda Google bu verileri ürünlerini geliştirmek için kullanabilir; uygulama bunu kurulum ekranında söyler.
 - **Android 13+ not:** erişilebilirlik anahtarı gri kalırsa Uygulama bilgisi > ⋮ > "Kısıtlanmış ayarlara izin ver".
+
+## Geri Sayım (gerisayim, v1.0)
+Siyah zeminde neon ışıklar ve buzlu cam kartlarla geri sayım uygulaması (WebView, sayfa `gerisayim/src/main/assets/index.html`,
+internetsiz çalışır).
+- **Hazır gelen iki sayaç:** "18. yaş günü" (17 Ekim 2014 doğumlu, hedef 17 Ekim 2032 00:00; kartta şu anki yaş da yazar) ve
+  "LGS" (6. sınıftan sonra 8. sınıfın sonu: Haziran 2029). LGS tarihi henüz açıklanmadığı için **10 Haziran 2029 Pazar 09:30**
+  tahmin olarak girildi (2026 sınavı 13 Haziran'daydı); MEB açıklayınca kartın kalemiyle düzeltilir.
+- **Yeni geri sayım:** alttaki düğmeyle ad, tarih, saat ve renk seçilir; kalem düğmesiyle düzenlenir ya da silinir.
+  Sayaçlar telefonda (sayfanın kendi deposunda) saklanır.
+- **Sayaç:** yıl, ay, gün (takvime göre), saat, dakika, saniye, salise. Rakamlar düz değişmez: değişen hane yukarıdan aşağı
+  kayarak gelir, salisenin birler hanesi sürekli döner. Altta toplam gün/saat/dakika/saniye de kayarak akar.
+- **Ses:** her saniye mekanik saat gibi tık-tak, her dakika başında daha tok bir tık, son 10 saniyede bip. Sesler WebAudio
+  ile üretilir (dosya yok); sağ üstteki düğmeyle kapatılır.
+- **Kutlama:** büyük sayılarda havai fişek, konfeti ve kısa melodi: her 100 günün katı (2.100 gün, 900 gün...), son 75/50/30/
+  20/10/7/5/3/2/1 gün, 10.000 saatin katları, 500.000 dakikanın katları, 10 milyon saniyenin katları, "tam N yıl / 6-3-1 ay
+  kaldı", son saat ve dakika, son 10 saniyede ekranda dev sayı ve sıfırda büyük final. Uygulama kapalıyken geçilen eşik
+  (3 gün içinde) açılışta kutlanır. Kartın altında sıradaki kutlama ve ne zaman olacağı yazar; dokununca önizlemesi açılır.
+- Yazı tipi Chakra Petch (SIL OFL 1.1, `assets/fonts/OFL.txt`). Ekran açık kalır, geri tuşu önce açık pencereyi kapatır.

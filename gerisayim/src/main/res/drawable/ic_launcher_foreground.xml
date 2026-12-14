@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Neon kronometre: üstte düğme, kalan süre camgöbeği yay, geçen kısım pembe yay, ortada ibre. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- yumuşak parıltı -->
+    <path
+        android:pathData="M54,30A26,26 0 1,1 53.99,30Z"
+        android:strokeColor="#3300E5FF"
+        android:strokeWidth="9" />
+    <!-- kalan süre (camgöbeği) -->
+    <path
+        android:pathData="M54,32A24,24 0 1,1 30,56"
+        android:strokeColor="#00E5FF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round" />
+    <!-- geçen kısım (pembe) -->
+    <path
+        android:pathData="M31.45,47.79A24,24 0 0,1 45.79,33.45"
+        android:strokeColor="#FF2E97"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round" />
+    <!-- düğme -->
+    <path
+        android:pathData="M49,22L59,22L59,26L49,26Z"
+        android:fillColor="#B58CFF" />
+    <path
+        android:pathData="M52.5,26L55.5,26L55.5,30L52.5,30Z"
+        android:fillColor="#B58CFF" />
+    <!-- ibre -->
+    <path
+        android:pathData="M54,56L54,40"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M54,56L63,62"
+        android:strokeColor="#FF2E97"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M57,56A3,3 0 1,1 51,56A3,3 0 1,1 57,56Z"
+        android:fillColor="#FFFFFF" />
+</vector>
